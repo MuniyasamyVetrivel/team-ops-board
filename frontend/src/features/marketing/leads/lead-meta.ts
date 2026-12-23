@@ -1,5 +1,5 @@
 import type { LeadSource } from '../targets/api';
-import type { LeadOrigin, LeadStatus, LinkKind, LinkOption } from './api';
+import type { LeadFollowUpStatus, LeadOrigin, LeadRecordType, LeadStatus, LinkKind } from './api';
 
 export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   NEW: 'New',
@@ -7,6 +7,23 @@ export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   QUALIFIED: 'Qualified',
   CONVERTED: 'Converted',
   LOST: 'Lost',
+  DISQUALIFIED: 'Disqualified',
+  SPAM: 'Spam',
+};
+
+export const LEAD_FOLLOW_UP_LABELS: Record<LeadFollowUpStatus, string> = {
+  NOT_STARTED: 'Not started',
+  PENDING: 'Pending',
+  SCHEDULED: 'Scheduled',
+  IN_PROGRESS: 'In progress',
+  COMPLETED: 'Completed',
+  OVERDUE: 'Overdue',
+  NOT_REQUIRED: 'Not required',
+};
+
+export const LEAD_RECORD_TYPE_LABELS: Record<LeadRecordType, string> = {
+  INDIVIDUAL: 'Individual contact',
+  COMPANY: 'Company only',
 };
 
 export const LEAD_ORIGIN_LABELS: Record<LeadOrigin, string> = {
@@ -28,27 +45,6 @@ export const LINK_KIND_HINTS: Record<LinkKind, string> = {
   PAID_CAMPAIGN: 'Started paid campaigns',
   CONTENT: 'Published content',
 };
-
-/** Mirrors LeadRules.linkFor: email → email campaign, LinkedIn/paid → paid campaign, blog → content; others none. */
-export function linkKindFor(source: LeadSource): LinkKind | null {
-  switch (source) {
-    case 'EMAIL':
-      return 'EMAIL_CAMPAIGN';
-    case 'LINKEDIN':
-    case 'PAID_CAMPAIGN':
-      return 'PAID_CAMPAIGN';
-    case 'BLOG':
-      return 'CONTENT';
-    default:
-      return null;
-  }
-}
-
-/** A LinkedIn lead can only name a LinkedIn campaign (the server rejects others with INVALID_LINK). */
-export function linkFits(source: LeadSource, option: Pick<LinkOption, 'kind' | 'detail'>): boolean {
-  if (linkKindFor(source) !== option.kind) return false;
-  return source !== 'LINKEDIN' || option.detail === 'LINKEDIN';
-}
 
 /** The input field each link kind fills in SaveLead. */
 export function linkFields(kind: LinkKind | null, id: number | null) {

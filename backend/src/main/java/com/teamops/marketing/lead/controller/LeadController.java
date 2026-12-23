@@ -34,6 +34,8 @@ import com.teamops.marketing.lead.dto.LeadDtos.LeadSummary;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadTrend;
 import com.teamops.marketing.lead.dto.LeadDtos.LinkOption;
 import com.teamops.marketing.lead.dto.LeadDtos.SaveLead;
+import com.teamops.marketing.lead.entity.LeadFollowUpStatus;
+import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
 import com.teamops.marketing.lead.repository.LeadQuery.LinkKind;
 import com.teamops.marketing.lead.service.LeadService;
@@ -52,9 +54,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class LeadController {
 
-	static final Map<String, List<String>> SORTS = Map.of("date", List.of("leadDate", "id"), "name",
+	static final Map<String, List<String>> SORTS = Map.of("date", List.of("leadDate", "receivedTime", "id"), "name",
 			List.of("name", "id"), "company", List.of("company", "id"), "status", List.of("status", "leadDate"), "source",
-			List.of("source", "leadDate"), "code", List.of("code"), "updated", List.of("updatedAt"));
+			List.of("sourceType", "leadDate"), "followUp", List.of("followUpStatus", "leadDate"), "lastContacted",
+			List.of("lastContactedAt", "id"), "code", List.of("code"), "updated", List.of("updatedAt"));
 
 	private static final MediaType TEXT_CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
 
@@ -63,14 +66,17 @@ public class LeadController {
 	@GetMapping
 	@PreAuthorize("hasAuthority('LEAD_VIEW')")
 	public PageResponse<LeadItem> search(@RequestParam(required = false) String search,
-			@RequestParam(required = false) Set<LeadSource> source, @RequestParam(required = false) Set<LeadStatus> status,
+			@RequestParam(required = false) Set<LeadSource> source,
+			@RequestParam(required = false) Set<LeadSourceType> sourceType,
+			@RequestParam(required = false) Set<LeadStatus> status,
+			@RequestParam(required = false) Set<LeadFollowUpStatus> followUp,
 			@RequestParam(required = false) Long ownerId, @RequestParam(required = false) Integer month,
 			@RequestParam(required = false) Integer year, @RequestParam(required = false) Long emailCampaignId,
 			@RequestParam(required = false) Long paidCampaignId, @RequestParam(required = false) Long contentItemId,
 			@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
 			@RequestParam(required = false) String sort, @AuthenticationPrincipal AuthenticatedUser viewer) {
-		LeadFilter filter = new LeadFilter(search, source, status, ownerId, optionalPeriod(month, year), emailCampaignId,
-				paidCampaignId, contentItemId);
+		LeadFilter filter = new LeadFilter(search, source, sourceType, status, followUp, ownerId,
+				optionalPeriod(month, year), emailCampaignId, paidCampaignId, contentItemId);
 		return leadService.search(filter, PageRequests.of(page, size, sort, SORTS, "date,desc"), viewer);
 	}
 
@@ -109,7 +115,10 @@ public class LeadController {
 	@GetMapping("/export")
 	@PreAuthorize("hasAuthority('LEAD_VIEW')")
 	public ResponseEntity<byte[]> export(@RequestParam(required = false) String search,
-			@RequestParam(required = false) Set<LeadSource> source, @RequestParam(required = false) Set<LeadStatus> status,
+			@RequestParam(required = false) Set<LeadSource> source,
+			@RequestParam(required = false) Set<LeadSourceType> sourceType,
+			@RequestParam(required = false) Set<LeadStatus> status,
+			@RequestParam(required = false) Set<LeadFollowUpStatus> followUp,
 			@RequestParam(required = false) Long ownerId, @RequestParam(required = false) Integer month,
 			@RequestParam(required = false) Integer year, @RequestParam(required = false) Long emailCampaignId,
 			@RequestParam(required = false) Long paidCampaignId, @RequestParam(required = false) Long contentItemId) {
@@ -120,8 +129,8 @@ public class LeadController {
 			.contentType(TEXT_CSV)
 			.header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(fileName).build().toString())
 			.header("X-Content-Type-Options", "nosniff")
-			.body(leadService.export(new LeadFilter(search, source, status, ownerId, period, emailCampaignId,
-					paidCampaignId, contentItemId)));
+			.body(leadService.export(new LeadFilter(search, source, sourceType, status, followUp, ownerId, period,
+					emailCampaignId, paidCampaignId, contentItemId)));
 	}
 
 	@GetMapping("/{id}")

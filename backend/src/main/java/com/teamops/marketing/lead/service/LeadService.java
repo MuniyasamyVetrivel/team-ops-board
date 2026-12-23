@@ -1,6 +1,9 @@
 package com.teamops.marketing.lead.service;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -53,8 +56,13 @@ import com.teamops.marketing.lead.dto.LeadDtos.LinkOption;
 import com.teamops.marketing.lead.dto.LeadDtos.MonthCounts;
 import com.teamops.marketing.lead.dto.LeadDtos.SaveLead;
 import com.teamops.marketing.lead.dto.LeadDtos.SourceCount;
+import com.teamops.marketing.lead.dto.LeadDtos.SourceFields;
 import com.teamops.marketing.lead.dto.LeadDtos.StatusCount;
+import com.teamops.marketing.lead.entity.LeadFollowUpStatus;
 import com.teamops.marketing.lead.entity.LeadOrigin;
+import com.teamops.marketing.lead.entity.LeadRecordType;
+import com.teamops.marketing.lead.entity.LeadSourceField;
+import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
 import com.teamops.marketing.lead.entity.MarketingLead;
 import com.teamops.marketing.lead.repository.LeadQuery.LinkKind;
@@ -79,11 +87,13 @@ import com.teamops.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Marketing leads (brief sections 43–44): LEAD_VIEW reads, LEAD_EDIT changes. Leads are shared across the Digital
- * Marketing team. A lead counts in the month of its lead date towards the Website Leads target and its source's target,
- * so its date and source can only change (and it can only be deleted) while that month is open: the current or
- * previous business month, any past month for a Super Admin ({@link MarketingMonths}). Contact details, status, owner,
- * link and notes stay editable. A lead may name the campaign or content that brought it in ({@link LeadRules}).
+ * Marketing leads (brief sections 43–44, docs/leads-feature): LEAD_VIEW reads, LEAD_EDIT changes. Leads are shared
+ * across the Digital Marketing team. A lead is a person or a company-only record with a detailed source
+ * ({@link LeadSourceType}) whose channel it counts towards, in the month of its lead date, towards the Website Leads
+ * target and the channel's target; spam counts nowhere. So its date, channel and spam flag can only change (and it can
+ * only be deleted) while that month is open: the current or previous business month, any past month for a Super Admin
+ * ({@link MarketingMonths}). Everything else stays editable. A lead may name the campaign or content that brought it
+ * in ({@link LeadRules}).
  */
 @Service
 @RequiredArgsConstructor
@@ -133,8 +143,15 @@ public class LeadService {
 	private final RecycleBinService recycleBin;
 
 	/** List filters; every field is optional. {@code period} limits the list to leads dated in that month. */
-	public record LeadFilter(String search, Set<LeadSource> sources, Set<LeadStatus> statuses, Long ownerId,
-			MarketingPeriod period, Long emailCampaignId, Long paidCampaignId, Long contentItemId) {
+	public record LeadFilter(String search, Set<LeadSource> sources, Set<LeadSourceType> sourceTypes,
+			Set<LeadStatus> statuses, Set<LeadFollowUpStatus> followUps, Long ownerId, MarketingPeriod period,
+			Long emailCampaignId, Long paidCampaignId, Long contentItemId) {
+
+		/** Only a search text. */
+		public static LeadFilter search(String search) {
+			return new LeadFilter(search, Set.of(), Set.of(), Set.of(), Set.of(), null, null, null, null, null);
+		}
+
 	}
 
 	/** The campaign or content a lead names, resolved and checked against its source and date. */
@@ -169,7 +186,7 @@ public class LeadService {
 		Map<LeadSource, Long> before = leadQuery.monthly(comparison, comparison, ownerId, null)
 			.getOrDefault(comparison, Map.of());
 		Map<LeadStatus, Long> statuses = leadQuery.byStatus(period, ownerId);
-		long total = sum(current);
+		long total = sum(current); // spam is not counted
 
 		boolean targetsVisible = viewer.hasPermission(TARGET_VIEW);
 		TargetItem totalTarget = null;
@@ -254,27 +271,43 @@ public class LeadService {
 			.getContent();
 		List<List<String>> rows = leads.stream().map(l -> {
 			LeadLink link = linkOf(l);
-			return List.of(l.getCode(), l.getName(), text(l.getCompany()), text(l.getEmail()), text(l.getPhone()),
-					l.getSource().name(), link == null ? "" : link.name(), l.getLeadDate().toString(), l.getStatus().name(),
+			return List.of(l.getCode(), l.getRecordType().name(), text(l.getName()), text(l.getDesignation()),
+					text(l.getCompany()), text(l.getEmail()), text(l.getPhone()), text(l.getLinkedinUrl()),
+					text(l.getCompanyWebsite()), text(l.getCompanyLinkedinUrl()), text(l.getCountry()),
+					l.getLeadDate().toString(), l.getReceivedTime() == null ? "" : TIME.format(l.getReceivedTime()),
+					l.getSourceType().name(), l.channel().name(), text(l.getCampaignName()), text(l.getEventName()),
+					text(l.getWebinarName()), text(l.getContentDownloaded()), text(l.getPagesVisited()),
+					text(l.getFormName()), text(l.getLandingPage()), text(l.getPostUrl()), text(l.getSourceDetails()),
+					text(l.getReferredBy()), link == null ? "" : link.name(), l.getStatus().name(),
+					l.getFollowUpStatus().name(), l.getLastContactedAt() == null ? "" : l.getLastContactedAt().toString(),
 					l.getOwner() == null ? "" : l.getOwner().getFullName(),
-					l.getDepartment() == null ? "" : l.getDepartment().getName(), text(l.getNotes()));
+					l.getDepartment() == null ? "" : l.getDepartment().getName(), text(l.getNotes()),
+					text(l.getSalesUpdate()));
 		}).toList();
-		return CsvWriter.write(List.of("Lead ID", "Name", "Company", "Email", "Phone", "Source", "Campaign / content",
-				"Lead date", "Status", "Owner", "Department", "Notes"), rows);
+		return CsvWriter.write(List.of("Lead ID", "Record type", "Full name", "Designation", "Company", "Email",
+				"Contact number", "LinkedIn profile", "Company website", "Company LinkedIn page", "Country",
+				"Date received", "Time received", "Lead source", "Channel", "Campaign name", "Event name", "Webinar name",
+				"Content downloaded", "Pages visited", "Form name", "Landing page", "Post URL", "Source details",
+				"Referred by", "Linked campaign / content", "Lead status", "Follow-up status", "Last contacted (UTC)",
+				"Owner", "Department", "M-Team notes", "S-Team update"), rows);
 	}
 
 	// --- changes ----------------------------------------------------------------------------------------------
 
 	@Transactional
 	public LeadItem create(SaveLead request, AuthenticatedUser actor, ClientInfo client) {
+		requireIdentity(request.recordType(), request.name(), request.company());
 		requireCountable(request.leadDate(), actor);
-		Links links = resolveLinks(request.source(), request.emailCampaignId(), request.paidCampaignId(),
+		requireReceivedNotFuture(request.leadDate(), request.receivedTime());
+		requireContactedNotFuture(request.lastContactedAt());
+		Links links = resolveLinks(request.sourceType(), request.emailCampaignId(), request.paidCampaignId(),
 				request.contentItemId(), request.leadDate());
 		MarketingLead lead = new MarketingLead();
-		lead.setSource(request.source());
+		lead.setSourceType(request.sourceType());
 		lead.setLeadDate(request.leadDate());
 		applyDetails(lead, request, links, resolveDepartment(request.departmentId()), resolveOwner(request.ownerId()));
 		lead.setStatus(request.status() == null ? LeadStatus.NEW : request.status());
+		lead.setFollowUpStatus(request.followUpStatus() == null ? LeadFollowUpStatus.NOT_STARTED : request.followUpStatus());
 		MarketingLead saved = insert(lead, LeadOrigin.MANUAL, null, actor);
 		auditService.record(AuditAction.LEAD_CREATED, actor.id(), ENTITY, saved.getId(), createdDetails(saved), client);
 		return toItem(saved, calendar.today(), actor);
@@ -286,38 +319,56 @@ public class LeadService {
 		if (request.version() == null || !Objects.equals(lead.getVersion(), request.version())) {
 			throw ApiException.conflict("STALE_UPDATE", "Someone else changed this lead just now. Reload and try again.");
 		}
+		requireIdentity(request.recordType(), request.name(), request.company());
+		LeadStatus status = request.status() == null ? lead.getStatus() : request.status();
 		LocalDate today = calendar.today();
-		boolean recounted = !lead.getLeadDate().equals(request.leadDate()) || lead.getSource() != request.source();
+		// Counts are per month and channel, and leave spam out: a new date, channel or spam flag moves the lead.
+		boolean recounted = !lead.getLeadDate().equals(request.leadDate())
+				|| lead.channel() != request.sourceType().channel() || lead.getStatus().counted() != status.counted();
 		if (recounted) {
 			// Moving a lead changes the counts of both months, so both must be open.
 			requireOpen(lead.getLeadDate(), actor, "This lead counts towards");
 			requireCountable(request.leadDate(), actor);
 		}
-		Links links = resolveLinks(request.source(), request.emailCampaignId(), request.paidCampaignId(),
+		if (!Objects.equals(lead.getLeadDate(), request.leadDate())
+				|| !Objects.equals(lead.getReceivedTime(), request.receivedTime())) {
+			requireReceivedNotFuture(request.leadDate(), request.receivedTime());
+		}
+		if (!Objects.equals(lead.getLastContactedAt(), request.lastContactedAt())) {
+			requireContactedNotFuture(request.lastContactedAt());
+		}
+		Links links = resolveLinks(request.sourceType(), request.emailCampaignId(), request.paidCampaignId(),
 				request.contentItemId(), request.leadDate());
 		Department department = Objects.equals(id(lead.getDepartment()), request.departmentId()) ? lead.getDepartment()
 				: resolveDepartment(request.departmentId());
 		User owner = Objects.equals(id(lead.getOwner()), request.ownerId()) ? lead.getOwner()
 				: resolveOwner(request.ownerId());
-		LeadStatus status = request.status() == null ? lead.getStatus() : request.status();
+		LeadFollowUpStatus followUp = request.followUpStatus() == null ? lead.getFollowUpStatus()
+				: request.followUpStatus();
+		boolean company = request.recordType() == LeadRecordType.COMPANY;
 		LeadLink before = linkOf(lead);
-		AuditChanges changes = new AuditChanges().track("name", lead.getName(), request.name().trim())
+		AuditChanges changes = new AuditChanges().track("recordType", lead.getRecordType(), request.recordType())
+			.track("name", lead.getName(), company ? null : trimToNull(request.name()))
 			.track("company", lead.getCompany(), trimToNull(request.company()))
-			.track("email", lead.getEmail(), trimToNull(request.email()))
-			.track("phone", lead.getPhone(), trimToNull(request.phone()))
-			.track("source", lead.getSource(), request.source())
+			.track("email", lead.getEmail(), company ? null : trimToNull(request.email()))
+			.track("phone", lead.getPhone(), company ? null : trimToNull(request.phone()))
+			.track("sourceType", lead.getSourceType(), request.sourceType())
 			.track("leadDate", lead.getLeadDate(), request.leadDate())
+			.track("receivedTime", lead.getReceivedTime(), request.receivedTime())
 			.track("status", lead.getStatus(), status)
+			.track("followUpStatus", lead.getFollowUpStatus(), followUp)
+			.track("lastContactedAt", lead.getLastContactedAt(), request.lastContactedAt())
 			.track("link", before == null ? null : before.kind() + ":" + before.id(), linkKey(links))
 			.track("departmentId", id(lead.getDepartment()), id(department))
 			.track("ownerId", id(lead.getOwner()), id(owner));
 		// Only a Super Admin gets past requireOpen for a closed month; mark those changes in the audit.
 		boolean closedMonth = recounted && !(MarketingMonths.isOpen(lead.period(), today)
 				&& MarketingMonths.isOpen(MarketingPeriod.of(request.leadDate()), today));
-		lead.setSource(request.source());
+		lead.setSourceType(request.sourceType());
 		lead.setLeadDate(request.leadDate());
 		applyDetails(lead, request, links, department, owner);
 		lead.setStatus(status);
+		lead.setFollowUpStatus(followUp);
 		leadRepository.flush();
 		if (!changes.isEmpty()) {
 			Map<String, Object> details = new HashMap<>(changes.toDetails());
@@ -337,6 +388,9 @@ public class LeadService {
 			throw ApiException.conflict("STALE_UPDATE", "Someone else changed this lead just now. Reload and try again.");
 		}
 		LeadStatus from = lead.getStatus();
+		if (from.counted() != request.status().counted()) {
+			requireOpen(lead.getLeadDate(), actor, "Marking spam changes the counts of");
+		}
 		if (from != request.status()) {
 			lead.setStatus(request.status());
 			leadRepository.flush();
@@ -353,7 +407,7 @@ public class LeadService {
 		requireOpen(lead.getLeadDate(), actor, "This lead counts towards");
 		recycleBin.moveToBin(lead, actor);
 		auditService.record(AuditAction.LEAD_DELETED, actor.id(), ENTITY, id,
-				Map.of("code", lead.getCode(), "source", lead.getSource(), "leadDate", lead.getLeadDate().toString()),
+				Map.of("code", lead.getCode(), "sourceType", lead.getSourceType(), "leadDate", lead.getLeadDate().toString()),
 				client);
 	}
 
@@ -376,7 +430,7 @@ public class LeadService {
 	 * and not after the lead date. Like {@link #requireCountable}, a rejection leaves the caller's transaction intact.
 	 */
 	@Transactional(noRollbackFor = ApiException.class)
-	public Links resolveLinks(LeadSource source, Long emailCampaignId, Long paidCampaignId, Long contentItemId,
+	public Links resolveLinks(LeadSourceType source, Long emailCampaignId, Long paidCampaignId, Long contentItemId,
 			LocalDate leadDate) {
 		int named = (emailCampaignId == null ? 0 : 1) + (paidCampaignId == null ? 0 : 1) + (contentItemId == null ? 0 : 1);
 		if (named == 0) {
@@ -402,7 +456,7 @@ public class LeadService {
 			if (campaign.getStatus() == PaidCampaignStatus.DRAFT) {
 				throw invalidLink("A draft campaign has not brought in leads yet");
 			}
-			if (source == LeadSource.LINKEDIN && campaign.getPlatform() != AdPlatform.LINKEDIN) {
+			if (source.channel() == LeadSource.LINKEDIN && campaign.getPlatform() != AdPlatform.LINKEDIN) {
 				throw invalidLink("A LinkedIn lead needs a LinkedIn campaign");
 			}
 			requireNotBefore(leadDate, campaign.getStartDate(), "the campaign started");
@@ -430,7 +484,8 @@ public class LeadService {
 	static Map<String, Object> createdDetails(MarketingLead lead) {
 		Map<String, Object> details = new HashMap<>();
 		details.put("code", lead.getCode());
-		details.put("source", lead.getSource());
+		details.put("sourceType", lead.getSourceType());
+		details.put("recordType", lead.getRecordType());
 		details.put("leadDate", lead.getLeadDate().toString());
 		details.put("origin", lead.getProvider());
 		LeadLink link = linkOf(lead);
@@ -457,11 +512,19 @@ public class LeadService {
 
 	private LeadItem toItem(MarketingLead l, LocalDate today, AuthenticatedUser viewer) {
 		boolean countLocked = !MarketingMonths.canCorrect(l.period(), today, viewer.isSuperAdmin());
-		return new LeadItem(l.getId(), l.getCode(), l.getName(), l.getCompany(), l.getEmail(), l.getPhone(),
-				l.getSource(), linkOf(l), l.getDepartment() == null ? null : DepartmentSummary.of(l.getDepartment()),
-				l.getLeadDate(), l.getStatus(), UserSummary.of(l.getOwner()), l.getNotes(), l.getProvider(),
-				l.getExternalId(), UserSummary.of(l.getCreatedBy()), countLocked, l.getVersion(), l.getCreatedAt(),
-				l.getUpdatedAt());
+		return new LeadItem(l.getId(), l.getCode(), l.getRecordType(), l.getName(), l.displayName(), l.getDesignation(),
+				l.getCompany(), l.getEmail(), l.getPhone(), l.getLinkedinUrl(), l.getCompanyWebsite(),
+				l.getCompanyLinkedinUrl(), l.getCountry(), l.getSourceType(), l.channel(), sourceFieldsOf(l), linkOf(l),
+				l.getDepartment() == null ? null : DepartmentSummary.of(l.getDepartment()), l.getLeadDate(),
+				l.getReceivedTime(), l.getStatus(), l.getFollowUpStatus(), l.getLastContactedAt(),
+				UserSummary.of(l.getOwner()), l.getNotes(), l.getSalesUpdate(), l.getProvider(), l.getExternalId(),
+				UserSummary.of(l.getCreatedBy()), countLocked, l.getVersion(), l.getCreatedAt(), l.getUpdatedAt());
+	}
+
+	static SourceFields sourceFieldsOf(MarketingLead l) {
+		return new SourceFields(l.getCampaignName(), l.getEventName(), l.getWebinarName(), l.getContentDownloaded(),
+				l.getPagesVisited(), l.getFormName(), l.getLandingPage(), l.getPostUrl(), l.getSourceDetails(),
+				l.getReferredBy());
 	}
 
 	static LeadLink linkOf(MarketingLead l) {
@@ -482,16 +545,85 @@ public class LeadService {
 
 	private static void applyDetails(MarketingLead lead, SaveLead request, Links links, Department department,
 			User owner) {
-		lead.setName(request.name().trim());
-		lead.setCompany(trimToNull(request.company()));
-		lead.setEmail(trimToNull(request.email()));
-		lead.setPhone(trimToNull(request.phone()));
+		applyContact(lead, request.recordType(), request.name(), request.designation(), request.company(),
+				request.email(), request.phone(), request.linkedinUrl(), request.companyWebsite(),
+				request.companyLinkedinUrl(), request.country());
+		applySourceFields(lead, request.sourceFields());
+		lead.setReceivedTime(request.receivedTime());
+		lead.setLastContactedAt(request.lastContactedAt());
 		lead.setEmailCampaign(links.email());
 		lead.setPaidCampaign(links.paid());
 		lead.setContentItem(links.content());
 		lead.setDepartment(department);
 		lead.setOwner(owner);
 		lead.setNotes(trimToNull(request.notes()));
+		lead.setSalesUpdate(trimToNull(request.salesUpdate()));
+	}
+
+	/** The contact fields; a company-only lead keeps only the company ones (docs/leads-feature). */
+	static void applyContact(MarketingLead lead, LeadRecordType recordType, String name, String designation,
+			String company, String email, String phone, String linkedinUrl, String companyWebsite,
+			String companyLinkedinUrl, String country) {
+		boolean individual = recordType == LeadRecordType.INDIVIDUAL;
+		lead.setRecordType(recordType);
+		lead.setName(individual ? trimToNull(name) : null);
+		lead.setDesignation(individual ? trimToNull(designation) : null);
+		lead.setEmail(individual ? trimToNull(email) : null);
+		lead.setPhone(individual ? trimToNull(phone) : null);
+		lead.setLinkedinUrl(individual ? trimToNull(linkedinUrl) : null);
+		lead.setCompany(trimToNull(company));
+		lead.setCompanyWebsite(trimToNull(companyWebsite));
+		lead.setCompanyLinkedinUrl(trimToNull(companyLinkedinUrl));
+		lead.setCountry(trimToNull(country));
+	}
+
+	/** Keeps the details the lead's source asks for and clears the rest; set the source type first. */
+	static void applySourceFields(MarketingLead lead, SourceFields fields) {
+		SourceFields f = fields == null ? SourceFields.NONE : fields;
+		LeadSourceType type = lead.getSourceType();
+		lead.setCampaignName(keep(type, LeadSourceField.CAMPAIGN_NAME, f.campaignName()));
+		lead.setEventName(keep(type, LeadSourceField.EVENT_NAME, f.eventName()));
+		lead.setWebinarName(keep(type, LeadSourceField.WEBINAR_NAME, f.webinarName()));
+		lead.setContentDownloaded(keep(type, LeadSourceField.CONTENT_DOWNLOADED, f.contentDownloaded()));
+		lead.setPagesVisited(keep(type, LeadSourceField.PAGES_VISITED, f.pagesVisited()));
+		lead.setFormName(keep(type, LeadSourceField.FORM_NAME, f.formName()));
+		lead.setLandingPage(keep(type, LeadSourceField.LANDING_PAGE, f.landingPage()));
+		lead.setPostUrl(keep(type, LeadSourceField.POST_URL, f.postUrl()));
+		lead.setSourceDetails(keep(type, LeadSourceField.SOURCE_DETAILS, f.sourceDetails()));
+		lead.setReferredBy(keep(type, LeadSourceField.REFERRED_BY, f.referredBy()));
+	}
+
+	private static String keep(LeadSourceType type, LeadSourceField field, String value) {
+		return type.asks(field) ? trimToNull(value) : null;
+	}
+
+	/** An individual needs a name, a company-only lead a company. */
+	@Transactional(noRollbackFor = ApiException.class)
+	public void requireIdentity(LeadRecordType recordType, String name, String company) {
+		if (recordType == LeadRecordType.COMPANY) {
+			if (!StringUtils.hasText(company)) {
+				throw ApiException.badRequest("COMPANY_REQUIRED", "Company name is required for a company-only lead");
+			}
+		}
+		else if (!StringUtils.hasText(name)) {
+			throw ApiException.badRequest("NAME_REQUIRED", "Full name is required for an individual contact");
+		}
+	}
+
+	/** A lead received today cannot carry a time later than now (business time zone). */
+	@Transactional(noRollbackFor = ApiException.class)
+	public void requireReceivedNotFuture(LocalDate leadDate, LocalTime receivedTime) {
+		if (receivedTime != null && leadDate.atTime(receivedTime).atZone(calendar.zone()).toInstant()
+			.isAfter(calendar.now())) {
+			throw ApiException.badRequest("FUTURE_RECEIVED_TIME", "The time received is in the future");
+		}
+	}
+
+	@Transactional(noRollbackFor = ApiException.class)
+	public void requireContactedNotFuture(Instant lastContactedAt) {
+		if (lastContactedAt != null && lastContactedAt.isAfter(calendar.now())) {
+			throw ApiException.badRequest("FUTURE_LAST_CONTACTED", "Last contacted cannot be in the future");
+		}
 	}
 
 	private void requireOpen(LocalDate leadDate, AuthenticatedUser actor, String what) {
@@ -502,12 +634,12 @@ public class LeadService {
 		}
 	}
 
-	private static void requireAccepted(LeadSource source, LinkKind kind) {
+	private static void requireAccepted(LeadSourceType source, LinkKind kind) {
 		if (!LeadRules.accepts(source, kind)) {
 			throw ApiException.badRequest("LINK_NOT_ALLOWED", switch (kind) {
-				case EMAIL_CAMPAIGN -> "Only email leads can name an email campaign";
-				case PAID_CAMPAIGN -> "Only LinkedIn and paid campaign leads can name a paid campaign";
-				case CONTENT -> "Only blog leads can name a content item";
+				case EMAIL_CAMPAIGN -> "Only email campaign leads can name an email campaign";
+				case PAID_CAMPAIGN -> "Only LinkedIn campaign, LinkedIn lead form and paid campaign leads can name a paid campaign";
+				case CONTENT -> "Only content download and blog leads can name a content item";
 			});
 		}
 	}
@@ -540,13 +672,19 @@ public class LeadService {
 				.replace("_", "\\_") + "%";
 			spec = spec.and((root, query, cb) -> cb.or(cb.like(cb.lower(root.get("name")), pattern, '\\'),
 					cb.like(cb.lower(root.get("company")), pattern, '\\'), cb.like(cb.lower(root.get("email")), pattern, '\\'),
-					cb.like(cb.lower(root.get("code")), pattern, '\\')));
+					cb.like(cb.lower(root.get("code")), pattern, '\\'), cb.like(cb.lower(root.get("country")), pattern, '\\')));
 		}
 		if (f.sources() != null && !f.sources().isEmpty()) {
-			spec = spec.and((root, query, cb) -> root.get("source").in(f.sources()));
+			spec = spec.and((root, query, cb) -> root.get("sourceType").in(LeadSourceType.of(f.sources())));
+		}
+		if (f.sourceTypes() != null && !f.sourceTypes().isEmpty()) {
+			spec = spec.and((root, query, cb) -> root.get("sourceType").in(f.sourceTypes()));
 		}
 		if (f.statuses() != null && !f.statuses().isEmpty()) {
 			spec = spec.and((root, query, cb) -> root.get("status").in(f.statuses()));
+		}
+		if (f.followUps() != null && !f.followUps().isEmpty()) {
+			spec = spec.and((root, query, cb) -> root.get("followUpStatus").in(f.followUps()));
 		}
 		if (f.ownerId() != null) {
 			spec = spec.and((root, query, cb) -> cb.equal(root.get("owner").get("id"), f.ownerId()));
@@ -587,6 +725,8 @@ public class LeadService {
 	private static long sum(Map<LeadSource, Long> counts) {
 		return counts.values().stream().mapToLong(Long::longValue).sum();
 	}
+
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 
 	static String trimToNull(String value) {
 		return StringUtils.hasText(value) ? value.trim() : null;

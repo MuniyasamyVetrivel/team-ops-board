@@ -6,12 +6,16 @@ import { cleanParams, serializeParams, type PageResponse, type UserSummary } fro
 
 import type { MarketingPeriod } from '../api';
 import type { LeadSource, TargetItem } from '../targets/api';
+import type { LeadSourceType, SourceFields } from './lead-sources';
 
-export type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'LOST';
+export type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'LOST' | 'DISQUALIFIED' | 'SPAM';
+export type LeadFollowUpStatus = 'NOT_STARTED' | 'PENDING' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE' | 'NOT_REQUIRED';
+export type LeadRecordType = 'INDIVIDUAL' | 'COMPANY';
 export type LeadOrigin = 'MANUAL' | 'CSV' | 'WEBSITE' | 'CRM';
 export type LinkKind = 'EMAIL_CAMPAIGN' | 'PAID_CAMPAIGN' | 'CONTENT';
 
-export const LEAD_STATUSES: LeadStatus[] = ['NEW', 'CONTACTED', 'QUALIFIED', 'CONVERTED', 'LOST'];
+export const LEAD_STATUSES: LeadStatus[] = ['NEW', 'CONTACTED', 'QUALIFIED', 'CONVERTED', 'LOST', 'DISQUALIFIED', 'SPAM'];
+export const LEAD_FOLLOW_UP_STATUSES: LeadFollowUpStatus[] = ['NOT_STARTED', 'PENDING', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE', 'NOT_REQUIRED'];
 
 /** The import type of LeadCsvImporter. */
 export const LEAD_IMPORT_TYPE = 'marketing-leads';
@@ -31,23 +35,40 @@ interface DepartmentRef {
 }
 
 /**
- * Mirrors LeadDtos.LeadItem. `countLocked`: the lead's month is closed for the viewer, so its date and source (which
- * count towards targets) are fixed and it cannot be deleted.
+ * Mirrors LeadDtos.LeadItem. `source` is the channel `sourceType` counts towards; `displayName` is the contact's name,
+ * or the company of a company-only lead. `countLocked`: the lead's month is closed for the viewer, so its date and
+ * source (which count towards targets) are fixed and it cannot be deleted. `receivedTime` is business time ("HH:mm" or
+ * "HH:mm:ss"); `lastContactedAt` an instant.
  */
 export interface Lead {
   id: number;
   code: string;
-  name: string;
+  recordType: LeadRecordType;
+  name: string | null;
+  displayName: string;
+  designation: string | null;
   company: string | null;
   email: string | null;
   phone: string | null;
+  linkedinUrl: string | null;
+  companyWebsite: string | null;
+  companyLinkedinUrl: string | null;
+  country: string | null;
+  sourceType: LeadSourceType;
   source: LeadSource;
+  sourceFields: SourceFields;
   link: LeadLink | null;
   department: DepartmentRef | null;
   leadDate: string;
+  receivedTime: string | null;
   status: LeadStatus;
+  followUpStatus: LeadFollowUpStatus;
+  lastContactedAt: string | null;
   owner: UserSummary | null;
+  /** M-Team notes. */
   notes: string | null;
+  /** S-Team update. */
+  salesUpdate: string | null;
   provider: LeadOrigin;
   externalId: string | null;
   createdBy: UserSummary | null;
@@ -92,7 +113,7 @@ export interface LeadSummary {
   comparisonPeriod: MarketingPeriod;
   total: number;
   comparisonTotal: number;
-  /** Converted ÷ all leads of the month; null when there are none. */
+  /** Converted ÷ all leads of the month (spam is not a lead); null when there are none. */
   convertedPct: number | null;
   targetsVisible: boolean;
   /** The Website Leads target of the month. */
@@ -112,7 +133,9 @@ export interface LeadMonthCounts {
 export interface LeadQuery {
   search?: string;
   source?: LeadSource[];
+  sourceType?: LeadSourceType[];
   status?: LeadStatus[];
+  followUp?: LeadFollowUpStatus[];
   ownerId?: number;
   month?: number;
   year?: number;
@@ -139,22 +162,36 @@ export interface LeadTrendQuery {
   ownerId?: number;
 }
 
-/** Mirrors LeadDtos.SaveLead; `version` only when updating. At most one link, of the kind the source takes. */
+/**
+ * Mirrors LeadDtos.SaveLead; `version` only when updating. An individual needs a name, a company-only lead a company.
+ * At most one link, of the kind the source takes.
+ */
 export interface SaveLeadInput {
   version?: number;
-  name: string;
+  recordType: LeadRecordType;
+  name: string | null;
+  designation: string | null;
   company: string | null;
   email: string | null;
   phone: string | null;
-  source: LeadSource;
+  linkedinUrl: string | null;
+  companyWebsite: string | null;
+  companyLinkedinUrl: string | null;
+  country: string | null;
+  sourceType: LeadSourceType;
+  sourceFields: SourceFields;
   emailCampaignId: number | null;
   paidCampaignId: number | null;
   contentItemId: number | null;
   departmentId: number | null;
   leadDate: string;
+  receivedTime: string | null;
   status: LeadStatus;
+  followUpStatus: LeadFollowUpStatus;
+  lastContactedAt: string | null;
   ownerId: number | null;
   notes: string | null;
+  salesUpdate: string | null;
 }
 
 export const leadKeys = {

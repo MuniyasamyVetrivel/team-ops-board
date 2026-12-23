@@ -1,4 +1,4 @@
-import { Building, CalendarDays, Lock, Mail, Pencil, Phone } from 'lucide-react';
+import { Briefcase, Building, CalendarDays, Globe, Link as LinkIcon, Lock, Mail, MapPin, Pencil, Phone } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -15,8 +15,9 @@ import { errorMessage } from '@/lib/api/errors';
 import { LEAD_SOURCE_LABELS } from '../targets/target-meta';
 import { LEAD_STATUSES, useChangeLeadStatus, useLead, type Lead, type LeadStatus } from './api';
 import { LeadFormDialog } from './LeadFormDialog';
-import { LeadStatusBadge } from './LeadBadges';
-import { LEAD_ORIGIN_LABELS, LEAD_STATUS_LABELS, LINK_KIND_LABELS } from './lead-meta';
+import { FollowUpBadge, LeadStatusBadge } from './LeadBadges';
+import { LEAD_ORIGIN_LABELS, LEAD_RECORD_TYPE_LABELS, LEAD_STATUS_LABELS, LINK_KIND_LABELS } from './lead-meta';
+import { LEAD_SOURCE_TYPES, SOURCE_FIELD_META, sourceLabel } from './lead-sources';
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const timeFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -27,7 +28,24 @@ interface LeadSheetProps {
   canEdit: boolean;
 }
 
-/** A lead: contact details, attribution, and its status (changed on its own, audited). */
+/** Only http(s) links are rendered as links; anything else stays text. */
+function safeHref(value: string): string | null {
+  return /^https?:\/\//i.test(value) ? value : null;
+}
+
+function ExternalLink({ value }: { value: string | null }) {
+  if (!value) return null;
+  const href = safeHref(value);
+  return href ? (
+    <a className="break-all hover:underline" href={href} target="_blank" rel="noreferrer noopener">
+      {value}
+    </a>
+  ) : (
+    <span className="break-all">{value}</span>
+  );
+}
+
+/** A lead: contact details, source, status and follow-up (status changed on its own, audited). */
 export function LeadSheet({ leadId, onOpenChange, canEdit }: LeadSheetProps) {
   return (
     <Dialog open={leadId !== null} onOpenChange={onOpenChange}>
@@ -58,19 +76,22 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
     <div className="flex min-h-0 flex-1 flex-col">
       <DialogHeader className="pr-12">
         <div className="flex flex-wrap items-center gap-2">
-          <DialogTitle>{l.name}</DialogTitle>
+          <DialogTitle>{l.displayName}</DialogTitle>
           <LeadStatusBadge status={l.status} />
+          <FollowUpBadge status={l.followUpStatus} />
         </div>
         <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-mono text-xs">{l.code}</span>
-          {l.company && (
+          <span aria-hidden>·</span>
+          <span>{LEAD_RECORD_TYPE_LABELS[l.recordType]}</span>
+          {l.recordType === 'INDIVIDUAL' && l.company && (
             <>
               <span aria-hidden>·</span>
               <span>{l.company}</span>
             </>
           )}
           <span aria-hidden>·</span>
-          <span>{LEAD_SOURCE_LABELS[l.source]}</span>
+          <span>{sourceLabel(l.sourceType)}</span>
         </DialogDescription>
         {canEdit && (
           <div>
@@ -87,34 +108,54 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
 
           <section aria-labelledby="lead-contact" className="space-y-2">
             <h3 id="lead-contact" className="text-sm font-semibold">
-              Contact
+              {l.recordType === 'INDIVIDUAL' ? 'Contact' : 'Company'}
             </h3>
             <ul className="space-y-1.5 text-sm">
-              <ContactLine icon={Mail} label="Email">
-                {l.email ? (
-                  <a className="hover:underline" href={`mailto:${l.email}`}>
-                    {l.email}
-                  </a>
-                ) : null}
-              </ContactLine>
-              <ContactLine icon={Phone} label="Phone">
-                {l.phone}
-              </ContactLine>
+              {l.recordType === 'INDIVIDUAL' && (
+                <>
+                  <ContactLine icon={Briefcase} label="Designation">
+                    {l.designation}
+                  </ContactLine>
+                  <ContactLine icon={Mail} label="Email">
+                    {l.email ? (
+                      <a className="hover:underline" href={`mailto:${l.email}`}>
+                        {l.email}
+                      </a>
+                    ) : null}
+                  </ContactLine>
+                  <ContactLine icon={Phone} label="Contact number">
+                    {l.phone}
+                  </ContactLine>
+                  <ContactLine icon={LinkIcon} label="LinkedIn profile">
+                    <ExternalLink value={l.linkedinUrl} />
+                  </ContactLine>
+                </>
+              )}
               <ContactLine icon={Building} label="Company">
                 {l.company}
+              </ContactLine>
+              <ContactLine icon={Globe} label="Company website">
+                <ExternalLink value={l.companyWebsite} />
+              </ContactLine>
+              <ContactLine icon={LinkIcon} label="Company LinkedIn page">
+                <ExternalLink value={l.companyLinkedinUrl} />
+              </ContactLine>
+              <ContactLine icon={MapPin} label="Country">
+                {l.country}
               </ContactLine>
             </ul>
           </section>
 
-          <section aria-labelledby="lead-details" className="space-y-2">
-            <h3 id="lead-details" className="text-sm font-semibold">
-              Details
+          <section aria-labelledby="lead-source-heading" className="space-y-2">
+            <h3 id="lead-source-heading" className="text-sm font-semibold">
+              Lead source
             </h3>
             <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-              <Detail label="Lead date">
-                <span className="inline-flex items-center gap-1">
+              <Detail label="Received">
+                <span className="inline-flex flex-wrap items-center gap-1">
                   <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden />
                   {dayFormat.format(parseLocalDate(l.leadDate))}
+                  {l.receivedTime && <span>· {l.receivedTime.slice(0, 5)}</span>}
                   {l.countLocked && (
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="The month is closed: date and source stay as counted">
                       <Lock className="size-3.5" aria-hidden />
@@ -123,20 +164,44 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
                   )}
                 </span>
               </Detail>
-              <Detail label="Source">{LEAD_SOURCE_LABELS[l.source]}</Detail>
-              <Detail label="Campaign or content">
-                {l.link ? (
-                  <>
-                    {l.link.name}
-                    <span className="block text-xs text-muted-foreground">
-                      {LINK_KIND_LABELS[l.link.kind]}
-                      {l.link.date && ` · ${dayFormat.format(parseLocalDate(l.link.date))}`}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-muted-foreground">None</span>
-                )}
+              <Detail label="Source">
+                {sourceLabel(l.sourceType)}
+                <span className="block text-xs text-muted-foreground">Counts as {LEAD_SOURCE_LABELS[l.source]}</span>
               </Detail>
+              {LEAD_SOURCE_TYPES[l.sourceType].fields.map((key) => (
+                <Detail key={key} label={SOURCE_FIELD_META[key].label}>
+                  {l.sourceFields[key] ? (
+                    key === 'postUrl' || key === 'landingPage' ? (
+                      <ExternalLink value={l.sourceFields[key]} />
+                    ) : (
+                      <span className="whitespace-pre-line">{l.sourceFields[key]}</span>
+                    )
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </Detail>
+              ))}
+              {l.link && (
+                <Detail label="Linked campaign or content">
+                  {l.link.name}
+                  <span className="block text-xs text-muted-foreground">
+                    {LINK_KIND_LABELS[l.link.kind]}
+                    {l.link.date && ` · ${dayFormat.format(parseLocalDate(l.link.date))}`}
+                  </span>
+                </Detail>
+              )}
+            </dl>
+          </section>
+
+          <section aria-labelledby="lead-details" className="space-y-2">
+            <h3 id="lead-details" className="text-sm font-semibold">
+              Follow-up
+            </h3>
+            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+              <Detail label="Follow-up status">
+                <FollowUpBadge status={l.followUpStatus} />
+              </Detail>
+              <Detail label="Last contacted">{l.lastContactedAt ? timeFormat.format(new Date(l.lastContactedAt)) : <span className="text-muted-foreground">Not yet</span>}</Detail>
               <Detail label="Owner">{l.owner ? <UserCell name={l.owner.fullName} user={l.owner} /> : <span className="text-muted-foreground">No owner</span>}</Detail>
               <Detail label="Department">{l.department?.name ?? <span className="text-muted-foreground">None</span>}</Detail>
               <Detail label="Recorded from">
@@ -146,14 +211,8 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
             </dl>
           </section>
 
-          {l.notes && (
-            <section aria-labelledby="lead-notes-heading" className="space-y-2">
-              <h3 id="lead-notes-heading" className="text-sm font-semibold">
-                Notes
-              </h3>
-              <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm whitespace-pre-line">{l.notes}</p>
-            </section>
-          )}
+          <Note id="lead-notes-heading" title="M-Team notes" text={l.notes} />
+          <Note id="lead-sales-heading" title="S-Team update" text={l.salesUpdate} />
 
           <p className="text-xs text-muted-foreground">
             Added by {l.createdBy?.fullName ?? 'Unknown'} · {timeFormat.format(new Date(l.createdAt))}
@@ -187,6 +246,17 @@ function StatusPicker({ lead }: { lead: Lead }) {
         </Button>
       ))}
     </div>
+  );
+}
+
+function Note({ id, title, text }: { id: string; title: string; text: string | null }) {
+  return (
+    <section aria-labelledby={id} className="space-y-2">
+      <h3 id={id} className="text-sm font-semibold">
+        {title}
+      </h3>
+      {text ? <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm whitespace-pre-line">{text}</p> : <p className="text-sm text-muted-foreground">Nothing yet</p>}
+    </section>
   );
 }
 

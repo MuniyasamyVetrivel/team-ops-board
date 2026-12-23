@@ -31,6 +31,7 @@ import com.teamops.knowledge.dto.KnowledgeDtos;
 import com.teamops.knowledge.service.KnowledgeService;
 import com.teamops.marketing.common.MarketingPeriod;
 import com.teamops.marketing.email.service.EmailCampaignService;
+import com.teamops.marketing.lead.entity.LeadRecordType;
 import com.teamops.marketing.lead.service.LeadService;
 import com.teamops.marketing.paid.service.PaidCampaignService;
 import com.teamops.marketing.seo.service.SeoService;
@@ -221,10 +222,11 @@ public class GlobalSearchService {
 							k.page() == null ? null : k.page().title(), k.status().name(), null));
 			case CAMPAIGNS -> campaigns(q, newest);
 			case LEADS -> result(group,
-					leadService.search(new LeadService.LeadFilter(q, Set.of(), Set.of(), null, null, null, null, null),
-							newest, viewer),
-					l -> new Hit(ResultType.LEAD, l.id(), l.code(), l.name(),
-							join(l.company(), label(l.source().name())), l.status().name(), null));
+					leadService.search(LeadService.LeadFilter.search(q), newest, viewer),
+					l -> new Hit(ResultType.LEAD, l.id(), l.code(), l.displayName(),
+							join(l.recordType() == LeadRecordType.COMPANY ? null : l.company(),
+									label(l.sourceType().name())),
+							l.status().name(), null));
 			case CONSULTANTS -> result(group, consultantService.search(new ConsultantFilter(q, null, null), newest),
 					c -> new Hit(ResultType.CONSULTANT, c.id(), c.employee() == null ? null : c.employee().employeeCode(),
 							c.employee() == null ? "Consultant #" + c.id() : c.employee().fullName(),

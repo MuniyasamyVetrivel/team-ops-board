@@ -25,8 +25,9 @@ calculated the same way everywhere. **Division by zero gives `null`**, which the
 | Content & Blog | `CONTENT_VIEW` | `CONTENT_EDIT` |
 | Activities, target types, freezing reports | `MARKETING_VIEW` | `MARKETING_EDIT` |
 
-- A Super Admin has every permission. Other people get marketing permissions **per person**, never through a role,
-  so only the Digital Marketing team sees the module.
+- A Super Admin has every permission. Members of the Digital Marketing (`DM`, V41) and Web Development (`WEBDEV`,
+  V45) departments hold every marketing permission and `CELEBRATIONS_EDIT` through `department_permissions`. Anyone
+  else gets marketing permissions **per person**, never through a role.
 - User administration rejects inconsistent grants: a marketing permission without `MARKETING_VIEW`
   (`MARKETING_VIEW_REQUIRED`), or an edit permission without its view permission (`VIEW_PERMISSION_REQUIRED`).
 - The dashboard and the monthly report include a section only when the viewer holds that module's view permission.
@@ -177,13 +178,57 @@ The Targets page offers month, quarter and year views and a monthly trend chart 
 
 - Reference value: ₹42,000 ÷ 84 leads = **₹500 CPL**.
 
-## Leads (brief sections 43–44)
+## Leads (brief sections 43–44, docs/leads-feature)
 
-- **Sources:** organic, email, LinkedIn, paid campaign, blog, website, referral, other.
-- **Statuses:** new, contacted, qualified, converted, lost.
-- A lead can name the email campaign, paid campaign or content item it came from.
-- Leads feed the Website Leads target (every lead in the month) and the per-source lead targets. The leads page shows
-  the month against the Website Leads target, with each source against its own target.
+The flow follows the three diagrams in `docs/leads-feature`.
+
+- **Record type:**
+  - **Individual contact**: full name (required), designation, email, contact number and LinkedIn profile.
+  - **Company only**: company name (required). The personal fields are cleared.
+  - Both have company name, company website, company LinkedIn page, country, and date received (required) with an
+    optional time (business time zone).
+- **Lead source** (`LeadSourceType`): 23 detailed sources, plus Paid campaign and Blog kept from before. Each asks for
+  its own extra fields. The fields a source doesn't ask for are cleared on save.
+
+| Source | Extra fields | Channel |
+|---|---|---|
+| Email campaign | Campaign name | Email |
+| LinkedIn campaign | Campaign name | LinkedIn |
+| Booth visitor, Event registration | Event name | Other |
+| Webinar registration, Webinar attendee | Webinar name | Other |
+| Website content download | Content downloaded, Pages visited | Website |
+| Website form submission | Form name, Pages visited | Website |
+| Tracking tool, Website visitor, Direct | Landing page, Pages visited | Website |
+| Google organic search | Landing page, Pages visited | Organic |
+| LinkedIn like, comment, share | Post URL | LinkedIn |
+| LinkedIn lead form submission | Campaign name, Form name | LinkedIn |
+| LinkedIn visitor, LinkedIn page follow, Direct LinkedIn message | Source details | LinkedIn |
+| Direct email | Source details | Email |
+| Facebook | Post URL, Source details | Other |
+| Referral | Referred by | Referral |
+| Other | Source details | Other |
+| Paid campaign | Campaign name | Paid campaign |
+| Blog | Content downloaded, Pages visited | Blog |
+
+- **Channel** (`LeadSource`): organic, email, LinkedIn, paid campaign, blog, website, referral, other. The channel
+  follows from the source and is never stored. Targets, the dashboard, reports and the summary count by channel.
+- V44 converted the old leads: Organic → Google organic search, Email → Email campaign, LinkedIn → LinkedIn campaign,
+  Website → Website form submission. Paid campaign, Blog, Referral and Other kept their value. The CSV import still
+  accepts the old names.
+- **Lead statuses:** new, contacted, qualified, converted, lost, disqualified, spam.
+  - **Spam** is kept for the history but is not a lead. It counts towards no target, total, conversion share or
+    content lead count, only in the per-status figures.
+  - Marking a lead as spam (or back) changes its month's counts, so it needs an open month.
+- **Follow-up status:** not started, pending, scheduled, in progress, completed, overdue, not required. The team picks
+  it; it is not computed.
+- **Last contacted** (date and time), **M-Team notes** (marketing) and **S-Team update** (sales).
+- A lead can name the email campaign (Email campaign leads), paid campaign (LinkedIn campaign, LinkedIn lead form and
+  Paid campaign leads; LinkedIn ones only LinkedIn campaigns) or content item (Website content download and Blog leads)
+  it came from (`LeadRules`).
+- Leads feed the Website Leads target (every counted lead in the month) and the per-channel lead targets. The leads page
+  shows the month against the Website Leads target, with each channel against its own target.
+- The list filters by channel, status and follow-up status (API also takes `sourceType`). It sorts by date, name,
+  company, last contacted or follow-up.
 
 ## Backlinks (brief sections 45–46)
 

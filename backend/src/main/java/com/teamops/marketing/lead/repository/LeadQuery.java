@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 
 import com.teamops.marketing.common.LeadSource;
 import com.teamops.marketing.common.MarketingPeriod;
+import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
 
 import lombok.RequiredArgsConstructor;
@@ -32,22 +33,26 @@ public class LeadQuery {
 	public record LinkCount(LinkKind kind, Long id, String name, long leads) {
 	}
 
-	/** Lead counts per month and source from {@code from} to {@code to}, optionally for one owner or one source. */
+	/**
+	 * Lead counts per month and channel from {@code from} to {@code to}, optionally for one owner or one channel. The
+	 * query groups by detailed source and folds each into its channel. Spam is not a lead and is left out.
+	 */
 	public Map<MarketingPeriod, Map<LeadSource, Long>> monthly(MarketingPeriod from, MarketingPeriod to, Long ownerId,
 			LeadSource source) {
 		MapSqlParameterSource params = range(from, to, ownerId);
-		String where = filters(ownerId);
+		String where = filters(ownerId) + COUNTED;
 		if (source != null) {
-			where += " and l.source = :source";
-			params.addValue("source", source.name());
+			where += " and l.source_type in (:sourceTypes)";
+			params.addValue("sourceTypes", LeadSourceType.of(source).stream().map(Enum::name).toList());
 		}
 		Map<MarketingPeriod, Map<LeadSource, Long>> counts = new HashMap<>();
-		jdbc.query("select year(l.lead_date) as y, month(l.lead_date) as m, l.source, count(*) as leads"
-				+ " from marketing_leads l where " + where + " group by year(l.lead_date), month(l.lead_date), l.source",
-				params, rs -> {
+		jdbc.query("select year(l.lead_date) as y, month(l.lead_date) as m, l.source_type, count(*) as leads"
+				+ " from marketing_leads l where " + where
+				+ " group by year(l.lead_date), month(l.lead_date), l.source_type", params, rs -> {
 					counts.computeIfAbsent(new MarketingPeriod(rs.getInt("m"), rs.getInt("y")),
 							p -> new EnumMap<>(LeadSource.class))
-						.put(LeadSource.valueOf(rs.getString("source")), rs.getLong("leads"));
+						.merge(LeadSourceType.valueOf(rs.getString("source_type")).channel(), rs.getLong("leads"),
+								Long::sum);
 				});
 		return counts;
 	}
@@ -77,12 +82,15 @@ public class LeadQuery {
 				  select 'CONTENT', c.id, c.title, count(*) from marketing_leads l
 				    join content_items c on c.id = l.content_item_id where %1$s group by c.id, c.title
 				) x order by x.leads desc, x.name limit :limit
-				""".formatted(filters(ownerId)), params, rs -> {
+				""".formatted(filters(ownerId) + COUNTED), params, rs -> {
 			links.add(new LinkCount(LinkKind.valueOf(rs.getString("kind")), rs.getLong("id"), rs.getString("name"),
 					rs.getLong("leads")));
 		});
 		return links;
 	}
+
+	/** Spam records are kept but are not leads: they count nowhere except the per-status figures. */
+	public static final String COUNTED = " and l.status <> 'SPAM'";
 
 	private static MapSqlParameterSource range(MarketingPeriod from, MarketingPeriod to, Long ownerId) {
 		MapSqlParameterSource params = new MapSqlParameterSource().addValue("from", from.firstDay())

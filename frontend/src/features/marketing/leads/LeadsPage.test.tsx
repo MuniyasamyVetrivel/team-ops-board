@@ -92,21 +92,36 @@ const trend: LeadMonthCounts[] = [
   { period: context.currentPeriod, total: 200, bySource: Object.fromEntries(SOURCES.map((s) => [s, OCTOBER[s] ?? 0])) as Record<LeadSource, number> },
 ];
 
+const noFields = { campaignName: null, eventName: null, webinarName: null, contentDownloaded: null, pagesVisited: null, formName: null, landingPage: null, postUrl: null, sourceDetails: null, referredBy: null };
+
 function lead(overrides: Partial<Lead>): Lead {
   return {
     id: 1,
     code: 'LEAD-000101',
+    recordType: 'INDIVIDUAL',
     name: 'Anita Rao',
+    displayName: overrides.name ?? 'Anita Rao',
+    designation: 'Head of QA',
     company: 'Acme Manufacturing',
     email: 'anita.rao@acme.example',
     phone: null,
+    linkedinUrl: null,
+    companyWebsite: null,
+    companyLinkedinUrl: null,
+    country: 'Australia',
+    sourceType: 'EMAIL_CAMPAIGN',
     source: 'EMAIL',
+    sourceFields: { ...noFields, campaignName: 'October outreach' },
     link: { kind: 'EMAIL_CAMPAIGN', id: 3, name: 'SAP Testing Services Outreach', date: '2026-10-02' },
     department: dm,
     leadDate: '2026-10-06',
+    receivedTime: '14:30:00',
     status: 'NEW',
+    followUpStatus: 'PENDING',
+    lastContactedAt: null,
     owner: priya,
     notes: null,
+    salesUpdate: null,
     provider: 'MANUAL',
     externalId: null,
     createdBy: priya,
@@ -118,7 +133,20 @@ function lead(overrides: Partial<Lead>): Lead {
   };
 }
 
-const lockedLead = lead({ id: 2, code: 'LEAD-000042', name: 'Vikram Shah', source: 'ORGANIC', link: null, leadDate: '2026-07-14', status: 'QUALIFIED', countLocked: true, version: 1 });
+const lockedLead = lead({
+  id: 2,
+  code: 'LEAD-000042',
+  name: 'Vikram Shah',
+  sourceType: 'GOOGLE_ORGANIC_SEARCH',
+  source: 'ORGANIC',
+  sourceFields: { ...noFields, landingPage: '/sap-testing' },
+  link: null,
+  leadDate: '2026-07-14',
+  receivedTime: null,
+  status: 'QUALIFIED',
+  countLocked: true,
+  version: 1,
+});
 
 const paidOptions: LinkOption[] = [
   { kind: 'PAID_CAMPAIGN', id: 8, name: 'SAP S/4HANA Testing Campaign', date: '2026-08-01', detail: 'LINKEDIN' },
@@ -198,12 +226,17 @@ describe('LeadsPage', () => {
     expect(anita).toHaveTextContent('LEAD-000101');
     expect(anita).toHaveTextContent('SAP Testing Services Outreach');
     expect(within(anita).getByText('New')).toBeInTheDocument();
+    expect(within(anita).getByText('Pending')).toBeInTheDocument();
+    expect(anita).toHaveTextContent('Email campaign');
     expect(within(screen.getByRole('button', { name: 'Vikram Shah' }).closest('tr')!).getByText('(month closed)')).toBeInTheDocument();
     expect(requests.at(-1)?.params).toMatchObject({ month: 10, year: 2026, sort: 'date,desc' });
 
     await user.click(within(screen.getByRole('table', { name: 'Leads by source, October 2026' })).getByRole('button', { name: 'LinkedIn' }));
     expect(screen.getByLabelText('Lead source')).toHaveValue('LINKEDIN');
     expect(requests.at(-1)?.params).toMatchObject({ source: ['LINKEDIN'] });
+
+    await user.selectOptions(screen.getByLabelText('Follow-up status'), 'OVERDUE');
+    expect(requests.at(-1)?.params).toMatchObject({ followUp: ['OVERDUE'] });
 
     await user.click(screen.getByLabelText('All months'));
     expect(requests.at(-1)?.params).not.toHaveProperty('month');
@@ -244,54 +277,105 @@ describe('LeadsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'New lead' }));
     const dialog = await screen.findByRole('dialog', { name: 'New lead' });
-    expect(within(dialog).getByText('Organic leads are not linked to a campaign or content.')).toBeInTheDocument();
-    await user.clear(within(dialog).getByLabelText(/Lead date/));
-    await user.type(within(dialog).getByLabelText(/Lead date/), '2026-10-12');
-    await user.type(within(dialog).getByLabelText('Email'), 'not-an-email');
-    await user.click(within(dialog).getByRole('button', { name: 'Add lead' }));
-    expect(await within(dialog).findByText('Name is required')).toBeInTheDocument();
+    // A website form submission asks for its form name and the pages visited.
+    expect(within(dialog).getByLabelText('Form name')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Pages visited')).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText(/Date received/));
+    await user.type(within(dialog).getByLabelText(/Date received/), '2026-10-12');
+    await user.type(within(dialog).getByLabelText('Email address'), 'not-an-email');
+    await user.click(within(dialog).getByRole('button', { name: 'Save lead' }));
+    expect(await within(dialog).findByText('Full name is required')).toBeInTheDocument();
     expect(within(dialog).getByText('A lead cannot be dated in the future')).toBeInTheDocument();
     expect(within(dialog).getByText('Enter a valid email address')).toBeInTheDocument();
 
-    // A LinkedIn lead is offered LinkedIn campaigns only.
-    await user.selectOptions(within(dialog).getByLabelText(/Source/), 'LINKEDIN');
-    const picker = await within(dialog).findByLabelText('Paid campaign');
+    // A LinkedIn campaign lead is offered LinkedIn campaigns only.
+    await user.selectOptions(within(dialog).getByLabelText(/Lead source/), 'LINKEDIN_CAMPAIGN');
+    expect(within(dialog).queryByLabelText('Form name')).not.toBeInTheDocument();
+    const picker = await within(dialog).findByLabelText('Linked paid campaign');
     await within(picker).findByRole('option', { name: /SAP S\/4HANA Testing Campaign/ });
     expect(within(picker).queryByRole('option', { name: /QA services search ads/ })).not.toBeInTheDocument();
 
-    await user.selectOptions(within(dialog).getByLabelText(/Source/), 'EMAIL');
-    const emailPicker = await within(dialog).findByLabelText('Email campaign');
+    await user.selectOptions(within(dialog).getByLabelText(/Lead source/), 'EMAIL_CAMPAIGN');
+    await user.type(within(dialog).getByLabelText('Campaign name'), 'October outreach');
+    const emailPicker = await within(dialog).findByLabelText('Linked email campaign');
     await user.selectOptions(emailPicker, await within(emailPicker).findByRole('option', { name: /SAP Testing Services Outreach/ }));
-    await user.type(within(dialog).getByLabelText(/Lead name/), 'Anita Rao');
-    await user.clear(within(dialog).getByLabelText('Email'));
-    await user.type(within(dialog).getByLabelText('Email'), 'anita.rao@acme.example');
-    await user.clear(within(dialog).getByLabelText(/Lead date/));
-    await user.type(within(dialog).getByLabelText(/Lead date/), '2026-10-01');
-    await user.click(within(dialog).getByRole('button', { name: 'Add lead' }));
+    await user.type(within(dialog).getByLabelText(/Full name/), 'Anita Rao');
+    await user.type(within(dialog).getByLabelText('Designation'), 'Head of QA');
+    await user.clear(within(dialog).getByLabelText('Email address'));
+    await user.type(within(dialog).getByLabelText('Email address'), 'anita.rao@acme.example');
+    await user.type(within(dialog).getByLabelText('Country'), 'Australia');
+    await user.clear(within(dialog).getByLabelText(/Date received/));
+    await user.type(within(dialog).getByLabelText(/Date received/), '2026-10-01');
+    await user.click(within(dialog).getByRole('button', { name: 'Save lead' }));
     // The campaign went out on 2 October.
     expect(await within(dialog).findByText(/The lead cannot be dated before SAP Testing Services Outreach/)).toBeInTheDocument();
     expect(posts).toHaveLength(0);
 
-    await user.clear(within(dialog).getByLabelText(/Lead date/));
-    await user.type(within(dialog).getByLabelText(/Lead date/), '2026-10-06');
-    await user.click(within(dialog).getByRole('button', { name: 'Add lead' }));
+    await user.clear(within(dialog).getByLabelText(/Date received/));
+    await user.type(within(dialog).getByLabelText(/Date received/), '2026-10-06');
+    await user.type(within(dialog).getByLabelText('Time received'), '14:30');
+    await user.selectOptions(within(dialog).getByLabelText(/Follow-up status/), 'SCHEDULED');
+    await user.type(within(dialog).getByLabelText(/S-Team update/), 'Demo booked');
+    await user.click(within(dialog).getByRole('button', { name: 'Save lead' }));
     expect(body(posts[0]!)).toEqual({
+      recordType: 'INDIVIDUAL',
       name: 'Anita Rao',
+      designation: 'Head of QA',
       company: null,
       email: 'anita.rao@acme.example',
       phone: null,
-      source: 'EMAIL',
+      linkedinUrl: null,
+      companyWebsite: null,
+      companyLinkedinUrl: null,
+      country: 'Australia',
+      sourceType: 'EMAIL_CAMPAIGN',
+      sourceFields: { ...noFields, campaignName: 'October outreach' },
       emailCampaignId: 3,
       paidCampaignId: null,
       contentItemId: null,
       departmentId: 7,
       leadDate: '2026-10-06',
+      receivedTime: '14:30',
       status: 'NEW',
+      followUpStatus: 'SCHEDULED',
+      lastContactedAt: null,
       ownerId: 5,
       notes: null,
+      salesUpdate: 'Demo booked',
     });
     // The new lead opens.
     expect(await screen.findByRole('group', { name: 'Change status' })).toBeInTheDocument();
+  }, 20_000);
+
+  it('creates a company-only lead with the company fields only', async () => {
+    const user = userEvent.setup();
+    const posts: InternalAxiosRequestConfig[] = [];
+    mockApi(routes({ 'POST /marketing/leads': (config) => (posts.push(config), lead({ id: 1 })) }));
+    renderPage(<LeadsPage />, editor);
+
+    await user.click(await screen.findByRole('button', { name: 'New lead' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New lead' });
+    await user.type(within(dialog).getByLabelText(/Full name/), 'Typed before switching');
+    await user.click(within(dialog).getByRole('radio', { name: /Company only/ }));
+    expect(within(dialog).queryByLabelText(/Full name/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Email address')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save lead' }));
+    expect(await within(dialog).findByText('Company name is required')).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText(/Company name/), 'Globex Pty Ltd');
+    await user.type(within(dialog).getByLabelText('Company website'), 'https://globex.example');
+    await user.selectOptions(within(dialog).getByLabelText(/Lead source/), 'REFERRAL');
+    await user.type(within(dialog).getByLabelText('Referred by'), 'Rakesh');
+    await user.click(within(dialog).getByRole('button', { name: 'Save lead' }));
+    expect(body(posts[0]!)).toMatchObject({
+      recordType: 'COMPANY',
+      name: null,
+      email: null,
+      company: 'Globex Pty Ltd',
+      companyWebsite: 'https://globex.example',
+      sourceType: 'REFERRAL',
+      sourceFields: { ...noFields, referredBy: 'Rakesh' },
+    });
   }, 15_000);
 
   it('keeps the date and source of a lead in a closed month, and does not offer to delete it', async () => {
@@ -305,12 +389,21 @@ describe('LeadsPage', () => {
     expect(within(sheet).getByText('Month closed')).toBeInTheDocument();
     await user.click(within(sheet).getByRole('button', { name: 'Edit lead' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit LEAD-000042' });
-    expect(within(dialog).getByLabelText(/Source/)).toBeDisabled();
-    expect(within(dialog).getByLabelText(/Lead date/)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/Lead source/)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/Date received/)).toBeDisabled();
     expect(within(dialog).queryByRole('button', { name: 'Delete lead' })).not.toBeInTheDocument();
 
-    await user.type(within(dialog).getByLabelText('Phone'), '+91 98450 00000');
+    await user.type(within(dialog).getByLabelText('Contact number'), '+91 98450 00000');
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
-    expect(body(puts[0]!)).toMatchObject({ version: 1, source: 'ORGANIC', leadDate: '2026-07-14', phone: '+91 98450 00000', status: 'QUALIFIED' });
+    expect(body(puts[0]!)).toMatchObject({
+      version: 1,
+      sourceType: 'GOOGLE_ORGANIC_SEARCH',
+      sourceFields: { landingPage: '/sap-testing' },
+      leadDate: '2026-07-14',
+      receivedTime: null,
+      phone: '+91 98450 00000',
+      status: 'QUALIFIED',
+      followUpStatus: 'PENDING',
+    });
   });
 });

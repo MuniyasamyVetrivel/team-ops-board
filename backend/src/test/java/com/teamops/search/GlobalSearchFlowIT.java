@@ -136,12 +136,12 @@ class GlobalSearchFlowIT {
 	@Test
 	void marketingResultsNeedMarketingPermissions() throws Exception {
 		as(adminToken, post("/api/marketing/leads"), """
-				{"name":"%s Lead","company":"Acme","source":"ORGANIC","leadDate":"%s","ownerId":%d}
+				{"recordType":"INDIVIDUAL","name":"%s Lead","company":"Acme","sourceType":"GOOGLE_ORGANIC_SEARCH","leadDate":"%s","ownerId":%d}
 				""".formatted(nonce, calendar.today(), adminId)).andExpect(status().isCreated());
 
 		search(adminToken, nonce).andExpect(jsonPath("$.groups[*].group").value(hasItem("LEADS")))
 			.andExpect(jsonPath("$.groups[?(@.group == 'LEADS')].hits[0].code").value(hasItem(startsWith("LEAD-"))))
-			.andExpect(jsonPath("$.groups[?(@.group == 'LEADS')].hits[0].subtitle").value(hasItem("Acme · Organic")));
+			.andExpect(jsonPath("$.groups[?(@.group == 'LEADS')].hits[0].subtitle").value(hasItem("Acme · Google organic search")));
 		search(employeeToken, nonce).andExpect(jsonPath("$.groups[*].group").value(not(hasItem("LEADS"))));
 	}
 

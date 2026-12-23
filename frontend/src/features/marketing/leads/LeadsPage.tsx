@@ -30,11 +30,12 @@ import { periodLabel } from '../marketing-format';
 import { LEAD_SOURCES, type LeadSource } from '../targets/api';
 import { LEAD_SOURCE_LABELS } from '../targets/target-meta';
 import { useMarketingFilters } from '../use-marketing-filters';
-import { exportLeads, LEAD_IMPORT_TYPE, LEAD_STATUSES, useLeads, type LeadQuery, type LeadStatus } from './api';
+import { exportLeads, LEAD_FOLLOW_UP_STATUSES, LEAD_IMPORT_TYPE, LEAD_STATUSES, useLeads, type LeadFollowUpStatus, type LeadQuery, type LeadStatus } from './api';
 import { LeadFormDialog } from './LeadFormDialog';
 import { LeadSheet } from './LeadSheet';
-import { LeadStatusBadge } from './LeadBadges';
-import { LEAD_STATUS_LABELS } from './lead-meta';
+import { FollowUpBadge, LeadStatusBadge } from './LeadBadges';
+import { LEAD_FOLLOW_UP_LABELS, LEAD_STATUS_LABELS } from './lead-meta';
+import { sourceLabel } from './lead-sources';
 import { LeadSummary } from './LeadSummary';
 import { LeadTrendPanel } from './LeadTrendPanel';
 
@@ -43,6 +44,8 @@ const SORTS = [
   { value: 'date,asc', label: 'Oldest first' },
   { value: 'name,asc', label: 'Name' },
   { value: 'company,asc', label: 'Company' },
+  { value: 'lastContacted,desc', label: 'Last contacted' },
+  { value: 'followUp,asc', label: 'Follow-up status' },
   { value: 'updated,desc', label: 'Recently updated' },
 ];
 
@@ -116,6 +119,7 @@ interface LeadListProps {
 function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadListProps) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [followUp, setFollowUp] = useState('');
   const [allMonths, setAllMonths] = useState(false);
   const [sort, setSort] = useState(SORTS[0]!.value);
   const [page, setPage] = useState(0);
@@ -126,6 +130,7 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
     search: debounced,
     source: source ? [source as LeadSource] : undefined,
     status: status ? [status as LeadStatus] : undefined,
+    followUp: followUp ? [followUp as LeadFollowUpStatus] : undefined,
     ownerId: filters.ownerId ?? undefined,
     month: allMonths ? undefined : filters.month,
     year: allMonths ? undefined : filters.year,
@@ -151,7 +156,7 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
     }
   }
 
-  const filtered = Boolean(search || source || status);
+  const filtered = Boolean(search || source || status || followUp);
 
   return (
     <Card id="lead-table" className="scroll-mt-4">
@@ -166,9 +171,9 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
         </Button>
       </div>
       <div className="flex flex-col gap-3 border-b px-6 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:*:w-auto! sm:*:min-w-40 sm:[&>*:first-child]:min-w-64 sm:[&>*:first-child]:flex-1">
-        <SearchInput placeholder="Search name, company, email or code" aria-label="Search leads" value={search} onChange={(e) => filter(setSearch)(e.target.value)} />
+        <SearchInput placeholder="Search name, company, email, country or code" aria-label="Search leads" value={search} onChange={(e) => filter(setSearch)(e.target.value)} />
         <Select aria-label="Lead source" value={source} onChange={(e) => filter(onSourceChange)(e.target.value)}>
-          <option value="">All sources</option>
+          <option value="">All channels</option>
           {LEAD_SOURCES.map((s) => (
             <option key={s} value={s}>
               {LEAD_SOURCE_LABELS[s]}
@@ -180,6 +185,14 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
           {LEAD_STATUSES.map((s) => (
             <option key={s} value={s}>
               {LEAD_STATUS_LABELS[s]}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Follow-up status" value={followUp} onChange={(e) => filter(setFollowUp)(e.target.value)}>
+          <option value="">All follow-ups</option>
+          {LEAD_FOLLOW_UP_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {LEAD_FOLLOW_UP_LABELS[s]}
             </option>
           ))}
         </Select>
@@ -219,6 +232,7 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
                 <TableHead>Source</TableHead>
                 <TableHead>Date</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Follow-up</TableHead>
                 <TableHead>Owner</TableHead>
               </TableRow>
             </TableHeader>
@@ -227,16 +241,19 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
                 <TableRow key={l.id}>
                   <TableCell className="max-w-64">
                     <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" onClick={() => onOpen(l.id)}>
-                      {l.name}
+                      {l.displayName}
                     </button>
                     <p className="truncate text-xs text-muted-foreground">
                       <span className="font-mono">{l.code}</span>
                       {l.email && ` · ${l.email}`}
                     </p>
                   </TableCell>
-                  <TableCell className="max-w-48 truncate text-sm">{l.company ?? <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell className="max-w-48 truncate text-sm">
+                    {l.recordType === 'COMPANY' ? <span className="text-muted-foreground">Company only</span> : (l.company ?? <span className="text-muted-foreground">—</span>)}
+                    {l.country && <p className="truncate text-xs text-muted-foreground">{l.country}</p>}
+                  </TableCell>
                   <TableCell className="max-w-56 text-sm">
-                    {LEAD_SOURCE_LABELS[l.source]}
+                    {sourceLabel(l.sourceType)}
                     {l.link && (
                       <p className="truncate text-xs text-muted-foreground" title={l.link.name}>
                         {l.link.name}
@@ -246,6 +263,7 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
                   <TableCell className="text-sm whitespace-nowrap">
                     <span className="inline-flex items-center gap-1">
                       {dayFormat.format(parseLocalDate(l.leadDate))}
+                      {l.receivedTime && <span className="text-xs text-muted-foreground">{l.receivedTime.slice(0, 5)}</span>}
                       {l.countLocked && (
                         <span className="text-muted-foreground" title="Month closed: date and source stay as counted">
                           <Lock className="size-3.5" aria-hidden />
@@ -256,6 +274,9 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
                   </TableCell>
                   <TableCell>
                     <LeadStatusBadge status={l.status} />
+                  </TableCell>
+                  <TableCell>
+                    <FollowUpBadge status={l.followUpStatus} />
                   </TableCell>
                   <TableCell className="max-w-44">{l.owner ? <UserCell name={l.owner.fullName} user={l.owner} /> : <span className="text-sm text-muted-foreground">No owner</span>}</TableCell>
                 </TableRow>

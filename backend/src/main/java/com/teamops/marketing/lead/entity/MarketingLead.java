@@ -1,6 +1,8 @@
 package com.teamops.marketing.lead.entity;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.SQLRestriction;
@@ -28,8 +30,9 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * A marketing lead (brief section 43). It counts in the month of its lead date towards the Website Leads target and
- * its source's target, and may name the email campaign, paid campaign or content item that brought it in.
+ * A marketing lead (brief section 43, docs/leads-feature): a person or a company-only record. It counts in the month of
+ * its lead date towards the Website Leads target and its channel's target (unless it is spam), and may name the email
+ * campaign, paid campaign or content item that brought it in.
  */
 @Getter
 @Setter
@@ -41,8 +44,17 @@ public class MarketingLead extends SoftDeletableEntity {
 	@Column(name = "code", nullable = false, length = 20, updatable = false)
 	private String code;
 
-	@Column(name = "name", nullable = false, length = 200)
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(name = "record_type", nullable = false, length = 16)
+	private LeadRecordType recordType = LeadRecordType.INDIVIDUAL;
+
+	/** The contact's full name; empty for a company-only lead. */
+	@Column(name = "name", length = 200)
 	private String name;
+
+	@Column(name = "designation", length = 200)
+	private String designation;
 
 	@Column(name = "company", length = 200)
 	private String company;
@@ -53,10 +65,52 @@ public class MarketingLead extends SoftDeletableEntity {
 	@Column(name = "phone", length = 50)
 	private String phone;
 
+	@Column(name = "linkedin_url", length = 500)
+	private String linkedinUrl;
+
+	@Column(name = "company_website", length = 500)
+	private String companyWebsite;
+
+	@Column(name = "company_linkedin_url", length = 500)
+	private String companyLinkedinUrl;
+
+	@Column(name = "country", length = 100)
+	private String country;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
-	@Column(name = "source", nullable = false, length = 32)
-	private LeadSource source;
+	@Column(name = "source_type", nullable = false, length = 32)
+	private LeadSourceType sourceType;
+
+	@Column(name = "campaign_name", length = 200)
+	private String campaignName;
+
+	@Column(name = "event_name", length = 200)
+	private String eventName;
+
+	@Column(name = "webinar_name", length = 200)
+	private String webinarName;
+
+	@Column(name = "content_downloaded", length = 500)
+	private String contentDownloaded;
+
+	@Column(name = "pages_visited", length = 2000)
+	private String pagesVisited;
+
+	@Column(name = "form_name", length = 200)
+	private String formName;
+
+	@Column(name = "landing_page", length = 500)
+	private String landingPage;
+
+	@Column(name = "post_url", length = 500)
+	private String postUrl;
+
+	@Column(name = "source_details", length = 2000)
+	private String sourceDetails;
+
+	@Column(name = "referred_by", length = 200)
+	private String referredBy;
 
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "email_campaign_id")
@@ -74,20 +128,38 @@ public class MarketingLead extends SoftDeletableEntity {
 	@JoinColumn(name = "department_id")
 	private Department department;
 
+	/** The business day the lead came in; it counts towards that month. */
 	@Column(name = "lead_date", nullable = false)
 	private LocalDate leadDate;
+
+	/** The time of day it came in (business time zone), when known. */
+	@Column(name = "received_time")
+	private LocalTime receivedTime;
 
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(name = "status", nullable = false, length = 32)
 	private LeadStatus status = LeadStatus.NEW;
 
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(name = "follow_up_status", nullable = false, length = 32)
+	private LeadFollowUpStatus followUpStatus = LeadFollowUpStatus.NOT_STARTED;
+
+	@Column(name = "last_contacted_at")
+	private Instant lastContactedAt;
+
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "owner_id")
 	private User owner;
 
+	/** M-Team (marketing) notes. */
 	@Column(name = "notes", length = 2000)
 	private String notes;
+
+	/** S-Team (sales) update. */
+	@Column(name = "sales_update", length = 2000)
+	private String salesUpdate;
 
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
@@ -105,6 +177,15 @@ public class MarketingLead extends SoftDeletableEntity {
 	@Version
 	@Column(name = "version", nullable = false)
 	private Integer version;
+
+	public LeadSource channel() {
+		return sourceType.channel();
+	}
+
+	/** The contact's name, or the company for a company-only lead. */
+	public String displayName() {
+		return name != null ? name : company;
+	}
 
 	public MarketingPeriod period() {
 		return MarketingPeriod.of(leadDate);

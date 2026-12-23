@@ -26,6 +26,7 @@ import com.teamops.marketing.content.repository.ContentItemRepository;
 import com.teamops.marketing.email.entity.EmailCampaign;
 import com.teamops.marketing.email.repository.EmailCampaignRepository;
 import com.teamops.marketing.lead.entity.LeadOrigin;
+import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
 import com.teamops.marketing.lead.entity.MarketingLead;
 import com.teamops.marketing.lead.repository.MarketingLeadRepository;
@@ -173,7 +174,7 @@ class DevLeadSeeder {
 		lead.setCompany(company);
 		lead.setEmail((first + "." + last + seed).toLowerCase(Locale.ROOT) + "@"
 				+ company.toLowerCase(Locale.ROOT).replaceAll("[^a-z]+", "") + ".example");
-		lead.setSource(source);
+		lead.setSourceType(LeadSourceType.fromLegacy(source));
 		lead.setLeadDate(date);
 		lead.setStatus(status);
 		lead.setOwner(owner);

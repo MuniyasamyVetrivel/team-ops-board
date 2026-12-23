@@ -179,7 +179,7 @@ Internal Work & Performance Management System. Full requirements are in `docs/PR
 - `DEPARTMENT_MANAGER` manages their own department.
 - `EMPLOYEE` works on their own assigned work.
 - The Digital Marketing menu and APIs are available only to SUPER_ADMIN and to users holding marketing permissions (`MARKETING_VIEW` etc.).
-  - Every member of the Digital Marketing department (primary department, code `DM`) holds all marketing permissions and `CELEBRATIONS_EDIT` through `department_permissions` (V41), resolved in `AuthenticatedUserFactory` and `UserRepository.findActiveWithPermission`. Moving someone out of the department removes them; no per-user grants.
+  - Every member of the Digital Marketing department (primary department, code `DM`, V41) and of Web Development (`WEBDEV`, V45) holds all marketing permissions and `CELEBRATIONS_EDIT` through `department_permissions`, resolved in `AuthenticatedUserFactory` and `UserRepository.findActiveWithPermission`. Moving someone out of the department removes them; no per-user grants.
   - Celebrations (employees, important days, events, LinkedIn posts) are part of Digital Marketing: `/api/celebrations/**` needs `MARKETING_VIEW` (403 otherwise), the calendar and "Coming up" leave them out for everyone else (`CelebrationAccess.canView`, `useCanSeeCelebrations()`), and reminders go only to Super Admins and `CELEBRATIONS_EDIT` holders with `MARKETING_VIEW`.
 
 ## Business rules (implement exactly; unit-test them)
@@ -217,6 +217,12 @@ Internal Work & Performance Management System. Full requirements are in `docs/PR
   - CPL = spend ÷ leads.
   - Conversion rate = conversions ÷ leads × 100.
   - Remaining budget = budget − spent.
+- **Leads** (docs/leads-feature, V44):
+  - A lead is an INDIVIDUAL (full name required) or a COMPANY-only record (company required; personal fields cleared).
+  - Its detailed source (`LeadSourceType`) asks for its own fields (`sourceFields`; the rest are cleared on save) and rolls up into a channel (`LeadSource`: targets, dashboard, reports, summary). The channel is never stored; count with `LeadQuery`, filter channels with `LeadSourceType.of(...)`.
+  - SPAM is kept but counts nowhere except the per-status figures (`LeadStatus.counted()`, `LeadQuery.COUNTED`); crossing spam needs an open month.
+  - The follow-up status is chosen by the team, not computed.
+  - The frontend mirrors the sources in `features/marketing/leads/lead-sources.ts`.
 - **Backlinks**: track target, submitted, approved, live and remaining separately for each month. Each stage counts in the month of its own date; remaining = max(target − submitted, 0) (brief §46: 50 − 35 = 15), while the Backlinks target's achievement counts live links. Stage rules live in `BacklinkRules`.
 - **Content**: track target, published, remaining and leads for each month. Live content (PUBLISHED/UPDATED) counts in the month of its publication date; the blog target counts BLOG items only; remaining = max(target − published, 0) (12 − 9 = 3). Publishing rules live in `ContentRules`.
 - **Recurring activities** (DAILY/WEEKLY/MONTHLY/QUARTERLY/YEARLY): completing an occurrence (or its generated task) creates the next occurrence and its task. Past occurrences stay in history. Unique key: activity + period_start.

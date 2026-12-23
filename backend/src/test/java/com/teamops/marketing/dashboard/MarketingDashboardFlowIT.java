@@ -106,7 +106,7 @@ class MarketingDashboardFlowIT {
 	void theDashboardAggregatesEveryModuleForTheOwner() throws Exception {
 		MarketingPeriod current = MarketingPeriod.of(today);
 		as(post("/api/marketing/leads"), """
-				{"name":"Anita Rao","source":"ORGANIC","leadDate":"%s","ownerId":%d}
+				{"recordType":"INDIVIDUAL","name":"Anita Rao","sourceType":"GOOGLE_ORGANIC_SEARCH","leadDate":"%s","ownerId":%d}
 				""".formatted(today, ownerId)).andExpect(status().isCreated());
 		as(post("/api/marketing/backlinks"), """
 				{"targetUrl":"/it/%s","linkUrl":"https://blog-%s.com/a","linkType":"GUEST_POST","status":"SUBMITTED",

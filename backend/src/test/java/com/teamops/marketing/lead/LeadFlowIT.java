@@ -32,7 +32,9 @@ import org.springframework.test.web.servlet.request.AbstractMockHttpServletReque
 import com.jayway.jsonpath.JsonPath;
 import com.teamops.common.config.BusinessCalendar;
 import com.teamops.department.repository.DepartmentRepository;
+import com.teamops.marketing.common.LeadSource;
 import com.teamops.marketing.common.MarketingPeriod;
+import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.target.entity.TargetType;
 import com.teamops.marketing.target.repository.TargetTypeRepository;
 import com.teamops.marketing.target.service.TargetActuals;
@@ -139,7 +141,8 @@ class LeadFlowIT {
 			.andExpect(jsonPath("$.code").value("MONTH_LOCKED"));
 		create(lead("Wrong link", "EMAIL", today, "\"paidCampaignId\":" + paidCampaignId)).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("LINK_NOT_ALLOWED"))
-			.andExpect(jsonPath("$.message").value("Only LinkedIn and paid campaign leads can name a paid campaign"));
+			.andExpect(jsonPath("$.message")
+				.value("Only LinkedIn campaign, LinkedIn lead form and paid campaign leads can name a paid campaign"));
 		create(lead("Two links", "EMAIL", today, "\"emailCampaignId\":" + emailCampaignId + ",\"contentItemId\":" + contentId))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("ONE_LINK"));
@@ -223,7 +226,7 @@ class LeadFlowIT {
 			.andExpect(jsonPath("$.source").value("ORGANIC"))
 			.andExpect(jsonPath("$.link").isEmpty());
 		assertThat(jdbc.queryForObject("SELECT details FROM audit_logs WHERE action = 'LEAD_UPDATED' AND entity_id = ?",
-				String.class, emailLead)).contains("\"source\"").contains("EMAIL_CAMPAIGN:" + emailCampaignId);
+				String.class, emailLead)).contains("\"sourceType\"").contains("EMAIL_CAMPAIGN:" + emailCampaignId);
 		as(editorToken, put("/api/marketing/leads/" + emailLead + "/status").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"version\":1,\"status\":\"CONVERTED\"}"))
 			.andExpect(status().isOk())
@@ -249,6 +252,71 @@ class LeadFlowIT {
 		as(editorToken, put("/api/marketing/leads/" + late + "/status").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"version\":0,\"status\":\"QUALIFIED\"}")).andExpect(status().isOk());
 		as(adminToken, delete("/api/marketing/leads/" + late)).andExpect(status().isNoContent());
+	}
+
+	@Test
+	void companyOnlyLeadsSourceDetailsFollowUpAndSpam() throws Exception {
+		MarketingPeriod current = MarketingPeriod.of(today);
+		BigDecimal websiteBefore = actual("WEBSITE_LEADS", current);
+
+		// docs/leads-feature: a company-only lead needs a company and keeps only the company fields.
+		create("""
+				{"recordType":"COMPANY","name":"Someone","sourceType":"WEBSITE_VISITOR","leadDate":"%s","ownerId":%d}
+				""".formatted(today, editorId)).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("COMPANY_REQUIRED"));
+		create("""
+				{"recordType":"INDIVIDUAL","company":"Acme","sourceType":"WEBSITE_VISITOR","leadDate":"%s","ownerId":%d}
+				""".formatted(today, editorId)).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("NAME_REQUIRED"));
+		Long company = id(create("""
+				{"recordType":"COMPANY","name":"Dropped","email":"dropped@acme.example","company":"%s Pty Ltd",
+				 "companyWebsite":"https://acme.example","country":"Australia","sourceType":"WEBSITE_VISITOR",
+				 "sourceFields":{"landingPage":"/sap-testing","pagesVisited":"/pricing","referredBy":"Not asked"},
+				 "leadDate":"%s","receivedTime":"00:00","ownerId":%d}
+				""".formatted(nonce, today, editorId)).andExpect(status().isCreated())
+			.andExpect(jsonPath("$.recordType").value("COMPANY"))
+			.andExpect(jsonPath("$.name").isEmpty())
+			.andExpect(jsonPath("$.email").isEmpty())
+			.andExpect(jsonPath("$.displayName").value(nonce + " Pty Ltd"))
+			.andExpect(jsonPath("$.source").value("WEBSITE"))
+			.andExpect(jsonPath("$.sourceFields.landingPage").value("/sap-testing"))
+			.andExpect(jsonPath("$.sourceFields.referredBy").isEmpty())
+			.andExpect(jsonPath("$.receivedTime").value(Matchers.startsWith("00:00")))
+			.andExpect(jsonPath("$.followUpStatus").value("NOT_STARTED")), "$.id");
+
+		// Not contacted in the future.
+		create(lead("Contacted later", "REFERRAL", today, "\"lastContactedAt\":\"2999-01-01T00:00:00Z\""))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("FUTURE_LAST_CONTACTED"));
+
+		// A referral with its follow-up and both teams' notes.
+		Long referral = id(create(lead("Priya Nair", "REFERRAL", today, """
+				"designation":"QA Lead","sourceFields":{"referredBy":"Rakesh"},"status":"QUALIFIED",
+				"followUpStatus":"SCHEDULED","lastContactedAt":"2026-01-05T04:30:00Z","notes":"Met at the stall",
+				"salesUpdate":"Demo booked"
+				""".strip())).andExpect(status().isCreated())
+			.andExpect(jsonPath("$.sourceFields.referredBy").value("Rakesh"))
+			.andExpect(jsonPath("$.followUpStatus").value("SCHEDULED"))
+			.andExpect(jsonPath("$.lastContactedAt").value("2026-01-05T04:30:00Z"))
+			.andExpect(jsonPath("$.salesUpdate").value("Demo booked")), "$.id");
+		as(viewerToken, get("/api/marketing/leads").param("ownerId", editorId.toString()).param("followUp", "SCHEDULED"))
+			.andExpect(jsonPath("$.totalElements").value(1))
+			.andExpect(jsonPath("$.content[0].id").value(referral));
+		as(viewerToken, get("/api/marketing/leads").param("ownerId", editorId.toString())
+			.param("sourceType", "WEBSITE_VISITOR")).andExpect(jsonPath("$.content[0].id").value(company));
+		as(viewerToken, get("/api/marketing/leads").param("ownerId", editorId.toString()).param("source", "WEBSITE"))
+			.andExpect(jsonPath("$.content[*].id").value(Matchers.hasItem(company.intValue())))
+			.andExpect(jsonPath("$.content[*].id").value(Matchers.not(Matchers.hasItem(referral.intValue()))));
+		long counted = JsonPath.<Integer>read(as(editorToken, get("/api/marketing/leads/summary")
+			.param("ownerId", editorId.toString())).andReturn().getResponse().getContentAsString(), "$.total");
+
+		// Spam is kept but is not a lead.
+		as(editorToken, put("/api/marketing/leads/" + company + "/status").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"version\":0,\"status\":\"SPAM\"}")).andExpect(status().isOk());
+		as(editorToken, get("/api/marketing/leads/summary").param("ownerId", editorId.toString()))
+			.andExpect(jsonPath("$.total").value(counted - 1))
+			.andExpect(jsonPath("$.byStatus[?(@.status == 'SPAM')].leads").value(Matchers.contains(1)));
+		assertThat(actual("WEBSITE_LEADS", current)).isEqualByComparingTo(websiteBefore.add(BigDecimal.valueOf(counted - 1)));
 	}
 
 	@Test
@@ -293,8 +361,9 @@ class LeadFlowIT {
 		String csv = as(viewerToken, get("/api/marketing/leads/export").param("ownerId", editorId.toString()))
 			.andExpect(status().isOk())
 			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-		assertThat(csv).contains("Anita Rao,Acme,anita@" + nonce.toLowerCase() + ".example")
-			.contains(",EMAIL," + campaign + "," + today + ",NEW,");
+		assertThat(csv).contains("INDIVIDUAL,Anita Rao,,Acme,anita@" + nonce.toLowerCase() + ".example")
+			.contains("," + today + ",,EMAIL_CAMPAIGN,EMAIL,")
+			.contains("," + campaign + ",NEW,NOT_STARTED,");
 	}
 
 	private BigDecimal actual(String typeCode, MarketingPeriod period) {
@@ -334,10 +403,17 @@ class LeadFlowIT {
 		return jdbc.queryForObject("SELECT id FROM content_items WHERE title = ?", Long.class, title);
 	}
 
+	/** An individual lead; {@code source} is a channel (mapped as V44 maps old leads) or a detailed source. */
 	private String lead(String name, String source, LocalDate date, String link) {
+		String type = switch (source) {
+			case "ORGANIC", "EMAIL", "LINKEDIN", "WEBSITE", "PAID_CAMPAIGN", "BLOG", "REFERRAL", "OTHER" ->
+				LeadSourceType.fromLegacy(LeadSource.valueOf(source)).name();
+			default -> source;
+		};
 		return """
-				{"name":"%s","company":"Acme Manufacturing","source":"%s","leadDate":"%s","ownerId":%d%s}
-				""".formatted(name, source, date, editorId, link == null ? "" : "," + link);
+				{"recordType":"INDIVIDUAL","name":"%s","company":"Acme Manufacturing","sourceType":"%s","leadDate":"%s",
+				 "ownerId":%d%s}
+				""".formatted(name, type, date, editorId, link == null ? "" : "," + link);
 	}
 
 	private ResultActions create(String json) throws Exception {

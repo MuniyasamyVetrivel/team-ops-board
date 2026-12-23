@@ -101,7 +101,7 @@ class MarketingReportFlowIT {
 		LocalDate today = calendar.today();
 		MarketingPeriod current = MarketingPeriod.of(today);
 		as(editorToken, post("/api/marketing/leads"), """
-				{"name":"Anita Rao","source":"EMAIL","leadDate":"%s","ownerId":%d}
+				{"recordType":"INDIVIDUAL","name":"Anita Rao","sourceType":"EMAIL_CAMPAIGN","leadDate":"%s","ownerId":%d}
 				""".formatted(today, editorId)).andExpect(status().isCreated());
 
 		report(editorToken, "ownerId", editorId.toString()).andExpect(status().isOk())

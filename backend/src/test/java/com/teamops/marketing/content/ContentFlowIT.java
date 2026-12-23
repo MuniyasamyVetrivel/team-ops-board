@@ -185,7 +185,7 @@ class ContentFlowIT {
 		// A blog lead from yesterday's post.
 		as(editorToken, post("/api/marketing/leads").contentType(MediaType.APPLICATION_JSON)
 			.content("""
-					{"name":"Anita Rao","source":"BLOG","leadDate":"%s","contentItemId":%d,"ownerId":%d}
+					{"recordType":"INDIVIDUAL","name":"Anita Rao","sourceType":"BLOG","leadDate":"%s","contentItemId":%d,"ownerId":%d}
 					""".formatted(yesterday, post, editorId))).andExpect(status().isCreated());
 		as(viewerToken, get("/api/marketing/content/" + post)).andExpect(jsonPath("$.leads").value(1));
 

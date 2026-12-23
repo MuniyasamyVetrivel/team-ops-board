@@ -1,6 +1,7 @@
 package com.teamops.marketing.lead.repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -12,8 +13,8 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import com.teamops.marketing.common.LeadSource;
 import com.teamops.marketing.lead.entity.LeadOrigin;
+import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.MarketingLead;
 
 public interface MarketingLeadRepository extends JpaRepository<MarketingLead, Long>, JpaSpecificationExecutor<MarketingLead> {
@@ -29,7 +30,7 @@ public interface MarketingLeadRepository extends JpaRepository<MarketingLead, Lo
 
 	boolean existsByPaidCampaignId(Long paidCampaignId);
 
-	boolean existsByPaidCampaignIdAndSource(Long paidCampaignId, LeadSource source);
+	boolean existsByPaidCampaignIdAndSourceTypeIn(Long paidCampaignId, Collection<LeadSourceType> sourceTypes);
 
 	boolean existsByContentItemId(Long contentItemId);
 

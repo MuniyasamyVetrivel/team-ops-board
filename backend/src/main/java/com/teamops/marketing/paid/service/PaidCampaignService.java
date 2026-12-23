@@ -32,6 +32,7 @@ import com.teamops.marketing.common.LeadSource;
 import com.teamops.marketing.common.MarketingMonths;
 import com.teamops.marketing.common.MarketingPeriod;
 import com.teamops.marketing.dto.MarketingDtos.Period;
+import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.repository.MarketingLeadRepository;
 import com.teamops.marketing.paid.dto.PaidCampaignDtos.CampaignDetail;
 import com.teamops.marketing.paid.dto.PaidCampaignDtos.CampaignItem;
@@ -205,7 +206,7 @@ public class PaidCampaignService {
 					"Leads name this campaign from " + firstLead + "; it cannot start after that");
 		}
 		if (firstLead != null && campaign.getPlatform() == AdPlatform.LINKEDIN && platformOf(request) != AdPlatform.LINKEDIN
-				&& leadRepository.existsByPaidCampaignIdAndSource(id, LeadSource.LINKEDIN)) {
+				&& leadRepository.existsByPaidCampaignIdAndSourceTypeIn(id, LeadSourceType.of(LeadSource.LINKEDIN))) {
 			throw ApiException.conflict("CAMPAIGN_HAS_LEADS", "LinkedIn leads name this campaign, so it stays on LinkedIn");
 		}
 		User owner = Objects.equals(userId(campaign.getOwner()), request.ownerId()) ? campaign.getOwner()

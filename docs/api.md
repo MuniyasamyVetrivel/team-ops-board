@@ -589,8 +589,9 @@ Every `/api/marketing/**` endpoint needs `MARKETING_VIEW` (a URL rule) in additi
 
 | Method | Path | Permission | Description |
 |---|---|---|---|
-| GET | `/api/marketing/leads[/export]` | `LEAD_VIEW` | Filters: `search`, `source`, `status`, `ownerId`, `month`, `year`, `emailCampaignId`, `paidCampaignId`, `contentItemId`. Sort: `date`, `name`, `company`, `status`, `source`, `code`, `updated` |
-| GET | `/api/marketing/leads/summary`, `/trend` | `LEAD_VIEW` | Leads by source against the Website Leads and per-source targets; trend by source |
+| GET | `/api/marketing/leads[/export]` | `LEAD_VIEW` | Filters: `search` (name, company, email, country, code), `source` (channel), `sourceType` (detailed source), `status`, `followUp`, `ownerId`, `month`, `year`, `emailCampaignId`, `paidCampaignId`, `contentItemId`. Sort: `date`, `name`, `company`, `status`, `source`, `followUp`, `lastContacted`, `code`, `updated`. Each lead carries `recordType`, `displayName`, `sourceType`, its channel `source`, `sourceFields`, `receivedTime`, `followUpStatus`, `lastContactedAt`, `notes` (M-Team) and `salesUpdate` (S-Team) |
+| GET | `/api/marketing/leads/summary`, `/trend` | `LEAD_VIEW` | Leads by channel against the Website Leads and per-channel targets; trend by channel. Spam is left out of every count but the per-status one |
+| POST / PUT | `/api/marketing/leads[/{id}]` | `LEAD_EDIT` | `recordType` (INDIVIDUAL needs `name`, COMPANY needs `company`: 400 `NAME_REQUIRED` / `COMPANY_REQUIRED`), `sourceType`, `sourceFields`, `leadDate`, `receivedTime`, `status`, `followUpStatus`, `lastContactedAt` (not in the future: 400 `FUTURE_LAST_CONTACTED`), links, owner, department, `notes`, `salesUpdate`. A change of date, channel or spam flag needs an open month (409 `MONTH_LOCKED`) |
 | GET | `/api/marketing/leads/link-options?kind&search` | `LEAD_VIEW` | Campaigns or content a lead can name |
 | GET / POST / PUT / DELETE | `/api/marketing/leads/{id}`, `PUT …/{id}/status` | `LEAD_VIEW` / `LEAD_EDIT` | Leads (`LEAD-` codes) |
 | GET | `/api/marketing/backlinks[/export]` | `BACKLINK_VIEW` | Filters: `search`, `status`, `linkType`, `ownerId`, `targetPageId`, `month`, `year`, `stage` (which stage date falls in the month). Sort: `updated`, `code`, `domain`, `authority`, `submitted`, `approved`, `live`, `status` |

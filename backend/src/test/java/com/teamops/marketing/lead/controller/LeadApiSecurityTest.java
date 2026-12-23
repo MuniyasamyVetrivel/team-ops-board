@@ -52,8 +52,9 @@ class LeadApiSecurityTest {
 			SliceAuth.with(SliceAuth.EMPLOYEE_PERMISSIONS, "MARKETING_VIEW", "CAMPAIGN_VIEW"));
 
 	private static final String VALID = """
-			{"name":"Anita Rao","company":"Acme Manufacturing","email":"anita.rao@acme.example","source":"ORGANIC",
-			 "leadDate":"2026-10-06"}
+			{"recordType":"INDIVIDUAL","name":"Anita Rao","company":"Acme Manufacturing","email":"anita.rao@acme.example",
+			 "sourceType":"GOOGLE_ORGANIC_SEARCH","sourceFields":{"landingPage":"/sap-testing"},"leadDate":"2026-10-06",
+			 "receivedTime":"14:30","followUpStatus":"PENDING","lastContactedAt":"2026-10-07T05:00:00Z"}
 			""";
 
 	@Autowired
@@ -105,10 +106,11 @@ class LeadApiSecurityTest {
 	@Test
 	void leadInputIsValidated() throws Exception {
 		mvc.perform(post("/api/marketing/leads").contentType(MediaType.APPLICATION_JSON)
-			.content("{\"name\":\"\",\"email\":\"not-an-email\"}")
+			.content("{\"email\":\"not-an-email\",\"sourceFields\":{\"campaignName\":\"" + "x".repeat(201) + "\"}}")
 			.header(HttpHeaders.AUTHORIZATION, bearer(EDITOR)))
 			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.fieldErrors[*].field", hasItems("name", "email", "source", "leadDate")));
+			.andExpect(jsonPath("$.fieldErrors[*].field",
+					hasItems("recordType", "email", "sourceType", "leadDate", "sourceFields.campaignName")));
 		mvc.perform(put("/api/marketing/leads/1/status").contentType(MediaType.APPLICATION_JSON)
 			.content("{}")
 			.header(HttpHeaders.AUTHORIZATION, bearer(EDITOR)))

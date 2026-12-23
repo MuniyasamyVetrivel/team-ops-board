@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -31,8 +33,8 @@ import com.teamops.user.repository.UserRepository;
 import com.teamops.user.service.UserService;
 
 /**
- * The Digital Marketing department rule (V41) against MySQL: every member of the department holds the whole Digital
- * Marketing area without any grant of their own, keeps the Super Admin-only tools out of reach, and loses it all when
+ * The Digital Marketing department rule (V41, and V45 for Web Development) against MySQL: every member of either
+ * department holds the whole Digital Marketing area without any grant of their own, keeps the Super Admin-only tools out of reach, and loses it all when
  * moved to another department. Run with: mvnw verify -Pit.
  */
 @SpringBootTest
@@ -75,9 +77,10 @@ class DigitalMarketingAccessIT {
 		users.deleteAll();
 	}
 
-	@Test
-	void digitalMarketingMembersGetTheWholeMarketingAreaFromTheirDepartment() throws Exception {
-		Long memberId = users.create("DM", RoleCodes.EMPLOYEE);
+	@ParameterizedTest
+	@ValueSource(strings = { "DM", "WEBDEV" })
+	void digitalMarketingAndWebDevelopmentMembersGetTheWholeMarketingArea(String department) throws Exception {
+		Long memberId = users.create(department, RoleCodes.EMPLOYEE);
 		String member = login(users.email(memberId));
 
 		as(member, get("/api/auth/me")).andExpect(status().isOk())
@@ -105,7 +108,7 @@ class DigitalMarketingAccessIT {
 
 	@Test
 	void movingOutOfDigitalMarketingTakesTheAccessAway() throws Exception {
-		Long memberId = users.create("DM", RoleCodes.EMPLOYEE);
+		Long memberId = users.create("WEBDEV", RoleCodes.EMPLOYEE);
 		String member = login(users.email(memberId));
 		as(member, get("/api/celebrations/upcoming")).andExpect(status().isOk());
 
@@ -124,7 +127,7 @@ class DigitalMarketingAccessIT {
 
 	@Test
 	void otherDepartmentsDoNotGetMarketingAccess() throws Exception {
-		for (String department : List.of("HR", "IT", "LEADERSHIP")) {
+		for (String department : List.of("HR", "IT", "APPDEV", "LEADERSHIP")) {
 			Long id = users.create(department, RoleCodes.EMPLOYEE);
 			String token = login(users.email(id));
 			as(token, get("/api/auth/me")).andExpect(jsonPath("$.permissions", not(hasItem("MARKETING_VIEW"))));
