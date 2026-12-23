@@ -150,7 +150,7 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
             <h3 id="lead-source-heading" className="text-sm font-semibold">
               Lead source
             </h3>
-            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 [&>*]:min-w-0">
               <Detail label="Received">
                 <span className="inline-flex flex-wrap items-center gap-1">
                   <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden />
@@ -197,7 +197,7 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
             <h3 id="lead-details" className="text-sm font-semibold">
               Follow-up
             </h3>
-            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 [&>*]:min-w-0">
               <Detail label="Follow-up status">
                 <FollowUpBadge status={l.followUpStatus} />
               </Detail>
@@ -262,8 +262,8 @@ function Note({ id, title, text }: { id: string; title: string; text: string | n
 
 function ContactLine({ icon: Icon, label, children }: { icon: typeof Mail; label: string; children: ReactNode }) {
   return (
-    <li className="flex items-center gap-2">
-      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+    <li className="flex min-w-0 items-start gap-2">
+      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
       <span className="sr-only">{label}:</span>
       {children ?? <span className="text-muted-foreground">No {label.toLowerCase()}</span>}
     </li>
@@ -274,7 +274,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5">{children}</dd>
+      <dd className="mt-0.5 break-words">{children}</dd>
     </div>
   );
 }

@@ -51,6 +51,13 @@ const SERVER_FIELDS = [
   ...SOURCE_FIELD_KEYS.map((key) => `sourceFields.${key}` as const),
 ] as const;
 
+/**
+ * Form grids: every cell may shrink to its column (a grid item is otherwise as wide as its content), and a select
+ * fills its cell instead of growing to its longest option, so nothing in the form overlaps the next field.
+ */
+const GRID = 'grid gap-x-4 gap-y-4 sm:grid-cols-2 [&>*]:min-w-0';
+const FIT = 'min-w-0 sm:min-w-0 [&>select]:w-full sm:[&>select]:w-full [&>select]:truncate';
+
 const COUNTRIES = ['Australia', 'India', 'New Zealand', 'Singapore', 'United Arab Emirates', 'United Kingdom', 'United States'];
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -316,7 +323,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
         </fieldset>
 
         <Section title={individual ? 'Contact' : 'Company'}>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className={GRID}>
             {individual && (
               <>
                 <FormField id="lead-name" label="Full name" required error={errors.name?.message}>
@@ -363,10 +370,11 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
               The lead&apos;s month is closed, so its date and source stay as counted. Everything else can still change.
             </p>
           )}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <FormField id="lead-source" label="Lead source" required error={errors.sourceType?.message}>
+          <div className={GRID}>
+            <FormField id="lead-source" label="Lead source" required error={errors.sourceType?.message} className="sm:col-span-2">
               <Select
                 id="lead-source"
+                className={FIT}
                 disabled={locked}
                 {...register('sourceType', {
                   // Each source takes its own kind of link, so a change of source starts the link again.
@@ -394,7 +402,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
               <Input type="time" {...field('receivedTime', 'lead-time')} {...register('receivedTime')} />
             </FormField>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className={GRID}>
             {LEAD_SOURCE_TYPES[sourceType].fields.map((key) => {
               const meta = SOURCE_FIELD_META[key];
               const id = `lead-source-${key}`;
@@ -422,9 +430,9 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
         </Section>
 
         <Section title="Status and follow-up">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className={GRID}>
             <FormField id="lead-status" label="Lead status" required>
-              <Select id="lead-status" {...register('status')}>
+              <Select id="lead-status" className={FIT} {...register('status')}>
                 {LEAD_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {LEAD_STATUS_LABELS[s]}
@@ -433,7 +441,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
               </Select>
             </FormField>
             <FormField id="lead-follow-up" label="Follow-up status" required>
-              <Select id="lead-follow-up" {...register('followUpStatus')}>
+              <Select id="lead-follow-up" className={FIT} {...register('followUpStatus')}>
                 {LEAD_FOLLOW_UP_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {LEAD_FOLLOW_UP_LABELS[s]}
@@ -445,7 +453,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
               <Input type="datetime-local" {...field('lastContactedAt', 'lead-last-contacted')} {...register('lastContactedAt')} />
             </FormField>
             <FormField id="lead-owner" label="Owner" error={errors.ownerId?.message}>
-              <Select id="lead-owner" {...register('ownerId')}>
+              <Select id="lead-owner" className={FIT} {...register('ownerId')}>
                 <option value="">No owner</option>
                 {ownerOptions.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -455,7 +463,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
               </Select>
             </FormField>
             <FormField id="lead-department" label="Department" error={errors.departmentId?.message}>
-              <Select id="lead-department" disabled={departments.isPending} {...register('departmentId')}>
+              <Select id="lead-department" className={FIT} disabled={departments.isPending} {...register('departmentId')}>
                 <option value="">No department</option>
                 {activeDepartments.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -467,7 +475,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
           </div>
         </Section>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className={GRID}>
           <FormField id="lead-notes" label="M-Team notes" hint="Marketing team" error={errors.notes?.message}>
             <Textarea rows={3} {...field('notes', 'lead-notes')} {...register('notes')} />
           </FormField>
@@ -525,10 +533,10 @@ function LinkField({ kind, source, value, current, onChange }: LinkFieldProps) {
   const linkedin = LEAD_SOURCE_TYPES[source].channel === 'LINKEDIN';
 
   return (
-    <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+    <div className="grid items-end gap-3 rounded-lg border p-3 sm:grid-cols-2 [&>*]:min-w-0">
       <SearchInput placeholder={`Search ${LINK_KIND_HINTS[kind].toLowerCase()}`} aria-label={`Search ${LINK_KIND_LABELS[kind].toLowerCase()}s`} value={search} onChange={(e) => setSearch(e.target.value)} />
       <FormField id="lead-link" label={label} hint={linkedin ? 'LinkedIn campaigns only (optional)' : `${LINK_KIND_HINTS[kind]} (optional)`}>
-        <Select id="lead-link" value={value} disabled={options.isPending} onChange={(e) => onChange(choices.find((o) => String(o.id) === e.target.value) ?? null)}>
+        <Select id="lead-link" className={FIT} value={value} disabled={options.isPending} onChange={(e) => onChange(choices.find((o) => String(o.id) === e.target.value) ?? null)}>
           <option value="">{options.isPending ? 'Loading…' : `No ${LINK_KIND_LABELS[kind].toLowerCase()}`}</option>
           {choices.map((o) => (
             <option key={o.id} value={o.id}>
