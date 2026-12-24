@@ -19,8 +19,8 @@ class XlsxReaderTest {
 	void readsTextNumbersAndDatesOfEverySheetSkippingBlankRows() {
 		Map<String, List<List<Object>>> sheets = new LinkedHashMap<>();
 		sheets.put("Company Level Vistors", List.of(List.of("Company Name", "Employees count", "Date"),
-				List.of("Cengage ", number("5001"), date(46282)), Arrays.asList(null, null, null),
-				List.of("NIE", number("4.33735881E8"), date(46282.5))));
+				List.of("Northwind Learning ", number("1001"), date(46282)), Arrays.asList(null, null, null),
+				List.of("Fabrikam", number("1.23456789E8"), date(46282.5))));
 		sheets.put("Personal Level Vistors", List.of(List.of("First Name"), List.of("Sam")));
 
 		List<XlsxReader.Sheet> read = XlsxReader.read(TestWorkbooks.of(sheets), 100);
@@ -29,9 +29,9 @@ class XlsxReaderTest {
 			.containsExactly("Company Level Vistors", "Personal Level Vistors");
 		List<XlsxReader.Line> lines = read.get(0).lines();
 		assertThat(lines).extracting(XlsxReader.Line::number).containsExactly(1, 2, 4);
-		assertThat(lines.get(1).cells()).containsExactly("Cengage ", "5001", "2026-09-17");
+		assertThat(lines.get(1).cells()).containsExactly("Northwind Learning ", "1001", "2026-09-17");
 		// No exponent, and a date with a time of day.
-		assertThat(lines.get(2).cells()).containsExactly("NIE", "433735881", "2026-09-17 12:00");
+		assertThat(lines.get(2).cells()).containsExactly("Fabrikam", "123456789", "2026-09-17 12:00");
 		assertThat(read.get(1).lines().get(1).cells()).containsExactly("Sam");
 	}
 
@@ -98,7 +98,7 @@ class XlsxReaderTest {
 		Map<String, List<List<Object>>> sheets = new LinkedHashMap<>();
 		sheets.put("Notes", List.of(List.of("Read me first")));
 		sheets.put("Companies", List.of(List.of("Company Name", "Source ", "Extra"), List.of("Acme", "Google", "x")));
-		sheets.put("People", List.of(List.of("Work Email"), List.of("sam@puc.edu")));
+		sheets.put("People", List.of(List.of("Work Email"), List.of("sam@contoso.example")));
 		List<CsvColumn> columns = List.of(CsvColumn.optional("company_name", "", ""),
 				CsvColumn.optional("source", "", ""), CsvColumn.optional("email", "", "").alias("Work Email"));
 
@@ -110,7 +110,7 @@ class XlsxReaderTest {
 		assertThat(table.rows()).extracting(CsvRow::label)
 			.containsExactly("sheet 'Companies' row 2", "sheet 'People' row 2");
 		assertThat(table.rows().get(0).get("company_name")).isEqualTo("Acme");
-		assertThat(table.rows().get(1).get("email")).isEqualTo("sam@puc.edu");
+		assertThat(table.rows().get(1).get("email")).isEqualTo("sam@contoso.example");
 	}
 
 	@Test

@@ -88,7 +88,7 @@ class ImportOptionsTest {
 
 	@Test
 	void theChecksumBindsTheFileAndTheOptions() {
-		byte[] file = "email\nsam@puc.edu\n".getBytes(StandardCharsets.UTF_8);
+		byte[] file = "email\nsam@contoso.example\n".getBytes(StandardCharsets.UTF_8);
 		ImportOptions prospective = new ImportOptions(Map.of("leadType", "PROSPECTIVE"));
 		ImportOptions job = new ImportOptions(Map.of("leadType", "JOB_ENQUIRY"));
 		assertThat(CsvImportService.checksum(file, prospective)).isEqualTo(CsvImportService.checksum(file, prospective))

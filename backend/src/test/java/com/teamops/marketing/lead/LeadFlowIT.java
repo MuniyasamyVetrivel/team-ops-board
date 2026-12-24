@@ -508,14 +508,14 @@ class LeadFlowIT {
 		sheets.put("Company Level Vistors", List.of(
 				List.of("Company Name", "Industry", "Visitor Location", "Employees count", "Company Website",
 						"Company Linkedin URL", "Company Location", "Source ", "Pages Visited", "Date and Time"),
-				List.of(nonce + " Cengage ", "E-Learning Providers", "Mason, OH", TestWorkbooks.number("5001"),
-						"cengage.com", "https://www.linkedin.com/company/cengage", "Boston, MA", "Google",
+				List.of(nonce + " Northwind Learning ", "E-Learning Providers", "Riverside, OH", TestWorkbooks.number("1001"),
+						"northwind.example", "https://www.linkedin.com/company/northwind-learning", "Springfield, MA", "Google",
 						"https://tritusa.com.au/sap-testing/\nhttps://tritusa.com.au/contact-us/", visit)));
 		sheets.put("Personal Level Vistors", List.of(
 				List.of("First Name", "Last Name", "Work Email", "Phone Number", "Job Title", "Company Name", "LinkedIn",
 						"Visitor Location", "Source ", "Pages Visited"),
-				List.of("Sam", "Ortiz", "sam@" + nonce.toLowerCase() + ".example", "NA", "IT Director", nonce + " PUC",
-						"https://www.linkedin.com/in/sam", "Angwin, CA", "LinkedIn", "https://tritusa.com.au/")));
+				List.of("Sam", "Ortiz", "sam@" + nonce.toLowerCase() + ".example", "NA", "IT Director", nonce + " Contoso College",
+						"https://www.linkedin.com/in/sam", "Lakeview, CA", "LinkedIn", "https://tritusa.com.au/")));
 		sheets.put("Notes", List.of(List.of("Exported from RB2B")));
 		MockMultipartFile report = workbook("Tritusa_RB2B_Vistors & Personal_Leads.xlsx", TestWorkbooks.of(sheets));
 
@@ -536,13 +536,13 @@ class LeadFlowIT {
 		Map<String, Object> company = jdbc.queryForMap("""
 				SELECT record_type, industry, company_size, location, company_location, company_website, source_type,
 				       traffic_source, landing_page, provider, lead_date, id
-				FROM marketing_leads WHERE company = ?""", nonce + " Cengage");
+				FROM marketing_leads WHERE company = ?""", nonce + " Northwind Learning");
 		assertThat(company).containsEntry("record_type", "COMPANY")
 			.containsEntry("industry", "E-Learning Providers")
-			.containsEntry("company_size", "5001")
-			.containsEntry("location", "Mason, OH")
-			.containsEntry("company_location", "Boston, MA")
-			.containsEntry("company_website", "https://cengage.com")
+			.containsEntry("company_size", "1001")
+			.containsEntry("location", "Riverside, OH")
+			.containsEntry("company_location", "Springfield, MA")
+			.containsEntry("company_website", "https://northwind.example")
 			.containsEntry("source_type", "TRACKING_TOOL")
 			.containsEntry("traffic_source", "Google")
 			.containsEntry("landing_page", "https://tritusa.com.au/sap-testing/")
@@ -553,11 +553,11 @@ class LeadFlowIT {
 			.andExpect(jsonPath("$.receivedTime").value(Matchers.startsWith("10:14")));
 		Map<String, Object> person = jdbc.queryForMap("""
 				SELECT record_type, name, designation, location, traffic_source, lead_date
-				FROM marketing_leads WHERE company = ?""", nonce + " PUC");
+				FROM marketing_leads WHERE company = ?""", nonce + " Contoso College");
 		assertThat(person).containsEntry("record_type", "INDIVIDUAL")
 			.containsEntry("name", "Sam Ortiz")
 			.containsEntry("designation", "IT Director")
-			.containsEntry("location", "Angwin, CA")
+			.containsEntry("location", "Lakeview, CA")
 			.containsEntry("traffic_source", "LinkedIn");
 		// The personal sheet has no date: it takes the upload's date, today by default.
 		assertThat(person.get("lead_date")).hasToString(today.toString());
