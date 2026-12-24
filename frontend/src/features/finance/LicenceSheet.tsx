@@ -57,8 +57,10 @@ function LicenceBody({ licenceId, onClose, mode }: { licenceId: number; onClose:
   }
 
   const l = licence.data;
-  // Tools & Licences: the server says per tool; the Finance Tracker: FINANCE_EDIT through the module.
+  // Tools & Licences: the server says per tool (employees edit, managers also delete and reveal passwords); the
+  // Finance Tracker: FINANCE_EDIT through the module.
   const canEdit = mode === 'tools' ? l.canEdit : (financeTool?.canEdit ?? false);
+  const canManage = mode === 'tools' ? l.canManage : canEdit;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <DialogHeader className="pr-12">
@@ -125,7 +127,7 @@ function LicenceBody({ licenceId, onClose, mode }: { licenceId: number; onClose:
               <Detail label="Login">{l.loginEmail ?? <Muted>Not recorded</Muted>}</Detail>
               {mode === 'tools' && (
                 <Detail label="Password">
-                  <PasswordField licence={l} canReveal={canEdit} />
+                  <PasswordField licence={l} canReveal={canManage} />
                 </Detail>
               )}
               <Detail label="Authenticator / MFA">{l.mfaMethod ? MFA_LABELS[l.mfaMethod] : <Muted>Not recorded</Muted>}</Detail>
@@ -159,7 +161,7 @@ function LicenceBody({ licenceId, onClose, mode }: { licenceId: number; onClose:
           </section>
         </div>
       </DetailsWithHistory>
-      <LicenceFormDialog open={editing} onOpenChange={setEditing} licence={l} mode={mode} onDeleted={onClose} />
+      <LicenceFormDialog open={editing} onOpenChange={setEditing} licence={l} mode={mode} canDelete={canManage} onDeleted={onClose} />
     </div>
   );
 }

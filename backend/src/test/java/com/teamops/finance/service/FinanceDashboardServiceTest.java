@@ -96,7 +96,7 @@ class FinanceDashboardServiceTest {
 				utilisation == null ? null : new BigDecimal(utilisation), underUsed, false, List.of(), BillingCycle.YEARLY,
 				null, null, null, "AUD", annualCost == null ? null : new BigDecimal(annualCost),
 				annualCostAud == null ? null : new BigDecimal(annualCostAud), null, null, null, daysUntilRenewal, false,
-				RenewalDecision.PENDING_REVIEW, null, null, false, null, null, null, LicenceStatus.ACTIVE, null, false, 0,
+				RenewalDecision.PENDING_REVIEW, null, null, false, null, null, null, LicenceStatus.ACTIVE, null, false, false, 0,
 				null, null);
 	}
 

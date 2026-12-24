@@ -44,6 +44,7 @@ const canva = licence({
   autoRenewal: true,
   hasPassword: true,
   canEdit: true,
+  canManage: true,
 });
 
 function renderTools({ user = manager, ctx = context(), tool = canva, path = '/tools-licences' }: { user?: CurrentUser; ctx?: ToolsContext; tool?: Licence; path?: string } = {}) {
@@ -100,12 +101,26 @@ describe('ToolsLicencesPage', () => {
     expect(within(account).queryByText('S3cret-pass')).not.toBeInTheDocument();
   });
 
-  it('shows employees their department’s tools read-only, without the password', async () => {
-    renderTools({ user: webEmployee, ctx: context({ departments: [], canCreate: false }), tool: { ...canva, canEdit: false }, path: '/tools-licences?tool=12' });
+  it('lets employees add and edit their department’s tools, but not delete them or read the password', async () => {
+    renderTools({ user: webEmployee, tool: { ...canva, canManage: false }, path: '/tools-licences?tool=12' });
 
     const account = await screen.findByRole('region', { name: 'Account and sign-in' });
     expect(within(account).getByText(/Ask the department’s manager/)).toBeInTheDocument();
     expect(within(account).queryByRole('button', { name: 'Reveal' })).not.toBeInTheDocument();
+    // Behind the open drawer, the page offers "New tool" to them too.
+    expect(screen.getByRole('button', { name: 'New tool', hidden: true })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    // They may replace the password without seeing it.
+    expect(screen.getByLabelText(/^Password/, { selector: 'input[type="password"]' })).toHaveValue('');
+  });
+
+  it('hides editing from people outside the tool’s department', async () => {
+    renderTools({ user: webEmployee, ctx: context({ departments: [], canCreate: false }), tool: { ...canva, canEdit: false, canManage: false }, path: '/tools-licences?tool=12' });
+
+    await screen.findByRole('region', { name: 'Account and sign-in' });
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New tool' })).not.toBeInTheDocument();
   });

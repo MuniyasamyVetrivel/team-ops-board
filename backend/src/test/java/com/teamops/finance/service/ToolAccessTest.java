@@ -33,26 +33,34 @@ class ToolAccessTest {
 		assertThat(access.canView(admin, null)).isTrue();
 		assertThat(access.canEdit(admin, null)).isTrue();
 		assertThat(access.canEdit(admin, 9L)).isTrue();
+		assertThat(access.canManage(admin, 9L)).isTrue();
 	}
 
 	@Test
 	void financeViewersSeeAllButOnlyFinanceEditorsChangeAll() {
 		AuthenticatedUser viewer = user("EMPLOYEE", 3L, "FINANCE_VIEW");
 		assertThat(access.visibleDepartments(viewer)).isNull();
-		assertThat(access.canEdit(viewer, 3L)).isFalse();
+		// Like every employee, their own department's tools only.
+		assertThat(access.canEdit(viewer, 3L)).isTrue();
+		assertThat(access.canEdit(viewer, 4L)).isFalse();
+		assertThat(access.canManage(viewer, 3L)).isFalse();
 		AuthenticatedUser editor = user("EMPLOYEE", 3L, "FINANCE_VIEW", "FINANCE_EDIT");
 		assertThat(access.canEdit(editor, 8L)).isTrue();
 	}
 
 	@Test
-	void employeesSeeTheirOwnDepartmentReadOnly() {
+	void employeesAddAndEditTheirOwnDepartmentsToolsButNeitherDeleteNorRevealPasswords() {
 		AuthenticatedUser employee = user("EMPLOYEE", 5L);
 		assertThat(access.visibleDepartments(employee)).containsExactly(5L);
 		assertThat(access.canView(employee, 5L)).isTrue();
 		assertThat(access.canView(employee, 6L)).isFalse();
 		assertThat(access.canView(employee, null)).isFalse();
-		assertThat(access.canEdit(employee, 5L)).isFalse();
-		assertThat(access.editableDepartments(employee)).isEmpty();
+		assertThat(access.editableDepartments(employee)).containsExactly(5L);
+		assertThat(access.canEdit(employee, 5L)).isTrue();
+		assertThat(access.canEdit(employee, 6L)).isFalse();
+		assertThat(access.canEdit(employee, null)).isFalse();
+		assertThat(access.canManage(employee, 5L)).isFalse();
+		assertThat(access.managedDepartments(employee)).isEmpty();
 		// managedDepartmentIds always adds the primary department, so it is never asked for non-managers.
 		verify(scope, never()).managedDepartmentIds(employee);
 	}
@@ -63,7 +71,10 @@ class ToolAccessTest {
 		when(scope.managedDepartmentIds(manager)).thenReturn(Set.of(5L, 6L));
 		assertThat(access.visibleDepartments(manager)).containsExactlyInAnyOrder(5L, 6L);
 		assertThat(access.canEdit(manager, 6L)).isTrue();
+		assertThat(access.canManage(manager, 6L)).isTrue();
+		assertThat(access.canManage(manager, 5L)).isTrue();
 		assertThat(access.canEdit(manager, 7L)).isFalse();
+		assertThat(access.canManage(manager, 7L)).isFalse();
 		assertThat(access.canEdit(manager, null)).isFalse();
 		assertThat(access.canView(manager, 7L)).isFalse();
 	}

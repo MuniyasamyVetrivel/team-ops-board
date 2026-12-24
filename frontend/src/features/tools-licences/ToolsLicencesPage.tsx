@@ -101,7 +101,7 @@ export default function ToolsLicencesPage() {
         description={
           seesAll
             ? 'Every department’s software and subscriptions: accounts, licences, cost and renewal.'
-            : 'Your department’s software and subscriptions: accounts, licences, cost and renewal. Department managers keep them up to date.'
+            : 'Your department’s software and subscriptions: accounts, licences, cost and renewal. Add the tools your department uses and keep them up to date.'
         }
         actions={
           <>
@@ -194,7 +194,7 @@ export default function ToolsLicencesPage() {
           <EmptyState
             icon={AppWindow}
             title={filtered ? 'No tools match these filters' : 'No tools or licences yet'}
-            description={filtered ? undefined : canCreate ? 'Add the software your department uses to track its accounts, licences, costs and renewals.' : 'Your department’s managers add the tools it uses.'}
+            description={filtered ? undefined : canCreate ? 'Add the software your department uses to track its accounts, licences, costs and renewals.' : undefined}
           />
         ) : (
           <>

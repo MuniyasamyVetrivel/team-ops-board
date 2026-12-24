@@ -94,14 +94,16 @@ interface LicenceFormDialogProps {
   /** Edit this licence; create a new one when absent. */
   licence?: Licence;
   mode?: LicenceFormMode;
+  /** Offer "Delete" on an edited licence (Tools & Licences: the department's managers only). */
+  canDelete?: boolean;
   onSaved?: (id: number) => void;
   onDeleted?: () => void;
 }
 
 type FormProps = Omit<LicenceFormDialogProps, 'open' | 'onOpenChange' | 'mode'> & { onDone: () => void };
 
-export function LicenceFormDialog({ open, onOpenChange, mode = 'finance', ...props }: LicenceFormDialogProps) {
-  const formProps = { ...props, onDone: () => onOpenChange(false) };
+export function LicenceFormDialog({ open, onOpenChange, mode = 'finance', canDelete = true, ...props }: LicenceFormDialogProps) {
+  const formProps = { ...props, canDelete, onDone: () => onOpenChange(false) };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">{open && (mode === 'tools' ? <ToolForm {...formProps} /> : <FinanceLicenceForm {...formProps} />)}</DialogContent>
@@ -184,6 +186,7 @@ const optionalText = (value: string) => value.trim() || null;
 
 function LicenceFormBody({
   licence,
+  canDelete,
   onSaved,
   onDeleted,
   onDone,
@@ -557,7 +560,7 @@ function LicenceFormBody({
         </FormField>
       </DialogBody>
       <DialogFooter>
-        {editing && (
+        {editing && canDelete && (
           <Button type="button" variant="ghost" className="mr-auto text-destructive" disabled={removing} onClick={() => (confirmingDelete ? void onDelete() : setConfirmingDelete(true))}>
             <Trash2 aria-hidden />
             {confirmingDelete ? 'Confirm delete' : 'Delete'}

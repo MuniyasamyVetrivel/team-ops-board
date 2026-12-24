@@ -509,11 +509,13 @@ budget figure are computed. Exchange rates are to AUD; a conversion without a ra
 
 ### Tools & Licences: `/api/tools-licences` (every signed-in user)
 
-The Finance Tracker's licences, for every department, with no module switch. `ToolAccess` scopes them: everyone sees
-their primary department's tools; department managers also see the departments they manage and add, change and delete
-their tools; Super Admins and `FINANCE_VIEW` holders see every department, Super Admins and `FINANCE_EDIT` holders
-change them all. A tool the user may not see is 404 (`LICENCE_NOT_FOUND`); one they see but may not change is 403
-(`TOOL_EDIT_FORBIDDEN`). A department is required (400 `DEPARTMENT_REQUIRED`). Each tool carries `canEdit`.
+The Finance Tracker's licences, for every department, with no module switch. `ToolAccess` scopes them: everyone sees,
+adds and edits their primary department's tools (including setting or replacing a password); department managers also
+see and edit the departments they manage, and they alone delete tools and reveal saved passwords; Super Admins and
+`FINANCE_VIEW` holders see every department, Super Admins and `FINANCE_EDIT` holders do everything everywhere. A tool
+the user may not see is 404 (`LICENCE_NOT_FOUND`); an edit they may not make is 403 (`TOOL_EDIT_FORBIDDEN`), a delete
+or reveal 403 (`TOOL_MANAGE_FORBIDDEN`). A department is required (400 `DEPARTMENT_REQUIRED`). Each tool carries
+`canEdit` and `canManage`.
 
 Users in use are the larger of `totalUsers` and the assigned users; the total cost is `cost`, or `costPerLicence` ×
 licences when empty (0 for FREE). The login password is stored encrypted with `TOOLS_SECRET_KEY` (AES-256-GCM); it is
@@ -522,11 +524,11 @@ keeps it) or `clearPassword: true`; without the key that is 503 `TOOLS_SECRET_KE
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/context` | `today`, `baseCurrency`, `defaultCurrency`, `currencies`, the `departments` the user may add tools to, `canCreate`, `seesAllDepartments` and `passwordsAvailable` |
+| GET | `/context` | `today`, `baseCurrency`, `defaultCurrency`, `currencies`, the `departments` the user may add tools to (their own and the managed ones), `canCreate`, `seesAllDepartments` and `passwordsAvailable` |
 | GET, POST | `/` | List (`search` in name, plan, purpose, vendor and payment label; `departmentId`, `status`, `billingCycle`, `billingRegion`, `renewalDecision`, `autoRenewal`, `renewalWithinDays`; sort `name`, `department`, `renewal`, `cost`, `decision`, `updated`) and create |
 | GET | `/export` | CSV in the licence import's columns, never passwords |
-| GET, PUT, DELETE | `/{id}` | Detail, update, delete (recycle bin) |
-| POST | `/{id}/password` | The saved password, for the tool's editors only; audited (`LICENCE_PASSWORD_REVEALED`), `Cache-Control: no-store`; 404 `NO_TOOL_PASSWORD` when none is saved |
+| GET, PUT, DELETE | `/{id}` | Detail, update, delete (recycle bin; managers only) |
+| POST | `/{id}/password` | The saved password, for the department's managers only; audited (`LICENCE_PASSWORD_REVEALED`), `Cache-Control: no-store`; 404 `NO_TOOL_PASSWORD` when none is saved |
 
 ## Digital Marketing
 

@@ -38,8 +38,8 @@ import com.teamops.user.service.UserService;
 
 /**
  * Tools &amp; Licences (V47) end to end against MySQL, in two throwaway departments: everyone sees their department's
- * tools, its managers change them, names are unique per department, and a tool's password is stored encrypted, never
- * returned or exported, and shown only to editors with an audit entry. Renewal reminders reach the department's
+ * tools and adds and edits them, its managers also delete them, names are unique per department, and a tool's password
+ * is stored encrypted, never returned or exported, and shown only to managers with an audit entry. Renewal reminders reach the department's
  * managers.
  */
 @SpringBootTest
@@ -117,10 +117,11 @@ class ToolsLicencesIT {
 	}
 
 	@Test
-	void everyoneSeesTheirDepartmentsToolsAndItsManagersChangeThem() throws Exception {
+	void everyoneSeesAndAddsTheirDepartmentsToolsAndItsManagersAlsoDeleteThem() throws Exception {
 		Long canva = id(as(managerToken, post(API).contentType(MediaType.APPLICATION_JSON).content(tool("Canva", marketingId)))
 			.andExpect(status().isCreated())
 			.andExpect(jsonPath("$.canEdit").value(true))
+			.andExpect(jsonPath("$.canManage").value(true))
 			.andExpect(jsonPath("$.hasPassword").value(true))
 			.andExpect(jsonPath("$.password").doesNotExist())
 			.andExpect(jsonPath("$.loginPassword").doesNotExist())
@@ -137,17 +138,31 @@ class ToolsLicencesIT {
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("DEPARTMENT_REQUIRED"));
 
-		// The department's employees read it; other departments don't know it exists.
+		// The department's employees read, add and edit its tools, but don't delete them.
 		as(employeeToken, get(API).param("search", nonce)).andExpect(status().isOk())
 			.andExpect(jsonPath("$.totalElements").value(1))
-			.andExpect(jsonPath("$.content[0].canEdit").value(false));
+			.andExpect(jsonPath("$.content[0].canEdit").value(true))
+			.andExpect(jsonPath("$.content[0].canManage").value(false));
 		as(employeeToken, put(API + "/" + canva).contentType(MediaType.APPLICATION_JSON)
-			.content(tool("Canva", marketingId))).andExpect(status().isForbidden());
-		as(employeeToken, delete(API + "/" + canva)).andExpect(status().isForbidden());
+			.content(tool("Canva", marketingId).replace("\"planName\":\"Teams\"", "\"planName\":\"Pro\"")))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.planName").value("Pro"))
+			.andExpect(jsonPath("$.canManage").value(false));
+		as(employeeToken, post(API).contentType(MediaType.APPLICATION_JSON).content(tool("Miro", marketingId)))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.canEdit").value(true));
+		as(employeeToken, post(API).contentType(MediaType.APPLICATION_JSON).content(tool("Miro", salesId)))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("TOOL_EDIT_FORBIDDEN"));
+		as(employeeToken, delete(API + "/" + canva)).andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("TOOL_MANAGE_FORBIDDEN"));
+		// Other departments don't know it exists.
 		as(salesToken, get(API).param("search", nonce)).andExpect(jsonPath("$.totalElements").value(0));
 		as(salesToken, get(API).param("departmentId", marketingId.toString())).andExpect(jsonPath("$.totalElements").value(0));
 		as(salesToken, get(API + "/" + canva)).andExpect(status().isNotFound());
-		as(employeeToken, get(API + "/context")).andExpect(jsonPath("$.canCreate").value(false))
+		as(employeeToken, get(API + "/context")).andExpect(jsonPath("$.canCreate").value(true))
+			.andExpect(jsonPath("$.departments.length()").value(1))
+			.andExpect(jsonPath("$.departments[0].id").value(marketingId))
 			.andExpect(jsonPath("$.passwordsAvailable").value(true));
 		as(managerToken, get(API + "/context")).andExpect(jsonPath("$.canCreate").value(true))
 			.andExpect(jsonPath("$.departments[0].id").value(marketingId));
@@ -160,13 +175,16 @@ class ToolsLicencesIT {
 			.andExpect(jsonPath("$.code").value("LICENCE_NAME_TAKEN"));
 
 		// A manager edits and deletes their department's tool.
+		int version = JsonPath.read(body(as(managerToken, get(API + "/" + canva))), "$.version");
 		as(managerToken, put(API + "/" + canva).contentType(MediaType.APPLICATION_JSON)
-			.content(tool("Canva", marketingId).replace("\"RENEW\"", "\"DOWNGRADE\"").replace("\"password\":\"" + PASSWORD + "\",", "")))
+			.content(tool("Canva", marketingId).replace("\"RENEW\"", "\"DOWNGRADE\"")
+				.replace("\"password\":\"" + PASSWORD + "\",", "")
+				.replace("\"version\":0", "\"version\":" + version)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.renewalDecision").value("DOWNGRADE"))
 			.andExpect(jsonPath("$.hasPassword").value(true));
 		as(managerToken, delete(API + "/" + canva)).andExpect(status().isNoContent());
-		as(employeeToken, get(API).param("search", nonce)).andExpect(jsonPath("$.totalElements").value(0));
+		as(employeeToken, get(API).param("search", "Canva " + nonce)).andExpect(jsonPath("$.totalElements").value(0));
 	}
 
 	@Test
@@ -180,7 +198,9 @@ class ToolsLicencesIT {
 				"%" + PASSWORD + "%");
 		assertThat(leaks).as("audit entries holding the password").isZero();
 
-		as(employeeToken, post(API + "/" + canva + "/password")).andExpect(status().isForbidden());
+		// Employees may set or replace a password, never read it.
+		as(employeeToken, post(API + "/" + canva + "/password")).andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("TOOL_MANAGE_FORBIDDEN"));
 		as(salesToken, post(API + "/" + canva + "/password")).andExpect(status().isNotFound());
 		as(managerToken, post(API + "/" + canva + "/password")).andExpect(status().isOk())
 			.andExpect(jsonPath("$.password").value(PASSWORD));

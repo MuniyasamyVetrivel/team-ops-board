@@ -14,6 +14,7 @@ import { addDays } from '@/features/calendar/calendar-dates';
 import { useCanSeeCelebrations } from '@/features/celebrations/access';
 import { COMING_UP_DAYS, ComingUp } from '@/features/celebrations/ComingUp';
 import { TaskDrawer } from '@/features/tasks/TaskDrawer';
+import { DepartmentToolsPanel } from '@/features/tools-licences/DepartmentToolsPanel';
 import { parseLocalDate } from '@/features/tasks/task-meta';
 import { useTaskParam } from '@/features/tasks/use-task-param';
 import { WorkloadMeter } from '@/features/workload/WorkloadMeter';
@@ -243,6 +244,9 @@ export default function DashboardPage() {
                 <DepartmentPerformanceTable departments={data.departments} completedWindowDays={data.completedWindowDays} />
               </Panel>
             )}
+
+            {/* Department managers see their departments' tools and what renews soon (Tools & Licences). */}
+            {user.roles.includes('DEPARTMENT_MANAGER') && <DepartmentToolsPanel className="col-span-12" />}
 
             {/* Brief section 8.9: the company-wide (Super Admin) view adds the Digital Marketing summary. */}
             {data.scope === 'ALL' && hasPermission(user, 'MARKETING_VIEW') && (

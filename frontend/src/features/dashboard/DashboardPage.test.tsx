@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { CalendarResponse } from '@/features/calendar/api';
 import { api } from '@/lib/api/client';
-import { superAdmin, webEmployee } from '@/test/fixtures';
+import { page } from '@/test/celebration-fixtures';
+import { licence } from '@/test/finance-fixtures';
+import { makeUser, superAdmin, webEmployee } from '@/test/fixtures';
 import { marketingDashboard } from '@/test/marketing-fixtures';
 import { occasionItem } from '@/test/celebration-fixtures';
 import { mockApi, renderPage } from '@/test/render';
@@ -216,5 +218,35 @@ describe('DashboardPage', () => {
     expect(await screen.findByText('My open tasks')).toBeInTheDocument();
     expect(screen.queryByText('Digital Marketing performance')).not.toBeInTheDocument();
     expect(adapter.mock.calls.some(([config]) => config.url === '/marketing/dashboard')).toBe(false);
+  });
+
+  it('shows department managers their departments’ tools and how many renew soon', async () => {
+    const manager = makeUser(['DEPARTMENT_MANAGER'], webEmployee.permissions);
+    mockApi({
+      'GET /dashboard': () => dashboard({ scope: 'DEPARTMENTS' }),
+      'GET /calendar': () => calendar,
+      'GET /celebrations/upcoming': () => upcoming,
+      'GET /tools-licences': (config) =>
+        (config.params as { renewalWithinDays?: number }).renewalWithinDays === 30
+          ? { ...page([licence()]), totalElements: 2 }
+          : { ...page([licence({ id: 12, name: 'Canva', renewalDecision: 'RENEW', hasPassword: true })]), totalElements: 5 },
+    });
+
+    renderPage(<DashboardPage />, manager);
+
+    const panel = (await screen.findByRole('heading', { name: 'Department tools' })).closest('div.flex.min-w-0')!;
+    const list = await within(panel as HTMLElement).findByRole('list', { name: 'Department tools' });
+    expect(within(list).getByRole('link', { name: /Canva/ })).toHaveAttribute('href', '/tools-licences?tool=12');
+    expect(within(list).getByText('Renew')).toBeInTheDocument();
+    expect(await within(panel as HTMLElement).findByText(/5 tools · 2 renew in the next 30 days/)).toBeInTheDocument();
+    expect(within(panel as HTMLElement).getByText('2 renewing soon').closest('a')).toHaveAttribute('href', '/tools-licences?renewalWithinDays=30&sort=renewal,asc');
+  });
+
+  it('leaves the tools panel off dashboards of people who manage no department', async () => {
+    const adapter = mockApi(companyRoutes());
+    renderPage(<DashboardPage />, superAdmin);
+    expect(await screen.findByRole('heading', { name: 'Department performance' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Department tools' })).not.toBeInTheDocument();
+    expect(adapter.mock.calls.some(([config]) => config.url === '/tools-licences')).toBe(false);
   });
 });

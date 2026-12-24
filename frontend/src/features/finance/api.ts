@@ -130,8 +130,10 @@ export interface Licence {
   cardLast4: string | null;
   status: LicenceStatus;
   notes: string | null;
-  /** Tools & Licences: whether the viewer may change it (always false from the Finance Tracker's API). */
+  /** Tools & Licences: whether the viewer may edit it (always false from the Finance Tracker's API). */
   canEdit: boolean;
+  /** Tools & Licences: whether the viewer may also delete it and reveal its password (the department's managers). */
+  canManage: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;

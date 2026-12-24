@@ -9,7 +9,8 @@ import { cleanParams, serializeParams, type PageResponse } from '@/lib/api/types
 
 /**
  * Tools & Licences for every department: the Finance Tracker's licences, scoped by the server to the departments the
- * user may see (their own; managers also the ones they manage; Super Admins and finance users all). `canEdit` on each
+ * user may see (their own; managers also the ones they manage; Super Admins and finance users all). Everyone adds and
+ * edits their own department's tools; managers also delete them and reveal passwords. `canEdit` and `canManage` on each
  * tool and `canCreate` in the context come from the server.
  */
 const BASE = '/tools-licences';
@@ -66,11 +67,12 @@ export function useToolsContext() {
   });
 }
 
-export function useTools(query: ToolQuery) {
+export function useTools(query: ToolQuery, enabled = true) {
   return useQuery({
     queryKey: toolKeys.list(query),
     queryFn: async () => (await api.get<PageResponse<Licence>>(BASE, { params: cleanParams(query) })).data,
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

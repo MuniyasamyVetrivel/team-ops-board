@@ -27,7 +27,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * Tools &amp; Licences for every department: the Finance Tracker's licences ({@link LicenceService}), each person
  * seeing and changing the departments {@link ToolAccess} allows. A tool here always has a department. A licence the
- * viewer may not see is 404, as if it did not exist; one they see but may not change is 403.
+ * viewer may not see is 404, as if it did not exist; one they see but may not change, delete or read the password of
+ * is 403.
  */
 @Service
 @RequiredArgsConstructor
@@ -100,16 +101,17 @@ public class ToolsLicenceService {
 		return withAccess(licences.update(id, request, user, info), user);
 	}
 
+	/** The department's managers only. */
 	@Transactional
 	public void delete(Long id, AuthenticatedUser user, ClientInfo info) {
-		requireCanChange(visibleDepartment(id, user), user);
+		requireCanManage(visibleDepartment(id, user), user);
 		licences.delete(id, user, info);
 	}
 
-	/** Editors of the tool only; audited. */
+	/** The department's managers only (employees may set or replace a password, not read it); audited. */
 	@Transactional(readOnly = true)
 	public RevealedPassword revealPassword(Long id, AuthenticatedUser user, ClientInfo info) {
-		requireCanChange(visibleDepartment(id, user), user);
+		requireCanManage(visibleDepartment(id, user), user);
 		return licences.revealPassword(id, user, info);
 	}
 
@@ -136,11 +138,17 @@ public class ToolsLicenceService {
 		return departmentId;
 	}
 
-	/** May change a tool where it is now (an older tool may have no department; only all-department editors can). */
+	/** May edit a tool where it is now (an older tool may have no department; only all-department editors can). */
 	private void requireCanChange(Long departmentId, AuthenticatedUser user) {
 		if (!access.canEdit(user, departmentId)) {
-			throw ApiException.forbidden("TOOL_EDIT_FORBIDDEN",
-					"Only the department's managers can add or change its tools");
+			throw ApiException.forbidden("TOOL_EDIT_FORBIDDEN", "Only the department's own people can change its tools");
+		}
+	}
+
+	private void requireCanManage(Long departmentId, AuthenticatedUser user) {
+		if (!access.canManage(user, departmentId)) {
+			throw ApiException.forbidden("TOOL_MANAGE_FORBIDDEN",
+					"Only the department's managers can delete its tools and reveal saved passwords");
 		}
 	}
 
@@ -150,14 +158,14 @@ public class ToolsLicenceService {
 			throw ApiException.badRequest("DEPARTMENT_REQUIRED", "Choose the department that uses this tool");
 		}
 		if (!access.canEdit(user, departmentId)) {
-			throw ApiException.forbidden("TOOL_EDIT_FORBIDDEN",
-					"Only the department's managers can add or change its tools");
+			throw ApiException.forbidden("TOOL_EDIT_FORBIDDEN", "You can add tools only to your own department"
+					+ " or a department you manage");
 		}
 	}
 
 	private LicenceDto withAccess(LicenceDto licence, AuthenticatedUser user) {
-		return licence.withCanEdit(
-				access.canEdit(user, licence.department() == null ? null : licence.department().id()));
+		Long departmentId = licence.department() == null ? null : licence.department().id();
+		return licence.withAccess(access.canEdit(user, departmentId), access.canManage(user, departmentId));
 	}
 
 }

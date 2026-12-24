@@ -81,7 +81,8 @@ public final class FinanceDtos {
 	 * @param totalCost the total subscription cost per cycle: {@code cost} as entered, else cost per licence × seats
 	 * @param annualCost {@code totalCost} per year in {@code currency}; null for multi-year and one-time purchases
 	 * @param hasPassword whether a login password is saved (the password itself is only revealed on request)
-	 * @param canEdit whether the viewer may change the licence (filled in by the Tools &amp; Licences API)
+	 * @param canEdit whether the viewer may edit the licence (filled in by the Tools &amp; Licences API)
+	 * @param canManage whether the viewer may also delete it and reveal its password (Tools &amp; Licences)
 	 * @param annualCostAud {@code annualCost} in AUD at today's rate; null without a rate for the currency
 	 * @param audRate the rate used; null without one
 	 * @param daysUntilRenewal while the renewal is today or later and the licence is not cancelled
@@ -95,15 +96,15 @@ public final class FinanceDtos {
 			LocalDate startDate, LocalDate renewalDate, Long daysUntilRenewal, boolean autoRenewal,
 			RenewalDecision renewalDecision, String portalUrl, String loginEmail, boolean hasPassword,
 			String billingEmail, String paymentMethod, String cardLast4, LicenceStatus status, String notes,
-			boolean canEdit, Integer version, Instant createdAt, Instant updatedAt) {
+			boolean canEdit, boolean canManage, Integer version, Instant createdAt, Instant updatedAt) {
 
-		public LicenceDto withCanEdit(boolean editable) {
+		public LicenceDto withAccess(boolean editable, boolean manageable) {
 			return new LicenceDto(id, name, businessPurpose, planName, billingRegion, vendorId, vendor, owner, department,
 					registeredEmail, registeredPhone, mfaMethod, seatsPaid, totalUsers, seatsUsed, seatsFree,
 					utilisationPercent, underUsed, overAssigned, assignedUsers, billingCycle, costPerLicence, cost,
 					totalCost, currency, annualCost, annualCostAud, audRate, startDate, renewalDate, daysUntilRenewal,
 					autoRenewal, renewalDecision, portalUrl, loginEmail, hasPassword, billingEmail, paymentMethod,
-					cardLast4, status, notes, editable, version, createdAt, updatedAt);
+					cardLast4, status, notes, editable, manageable, version, createdAt, updatedAt);
 		}
 
 	}

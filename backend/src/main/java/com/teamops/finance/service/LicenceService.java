@@ -450,7 +450,7 @@ public class LicenceService {
 				audRate == null || annual == null ? null : ExchangeRateService.toAud(annual, audRate.rate()), audRate,
 				l.getStartDate(), l.getRenewalDate(), LicenceRules.daysUntilRenewal(l.getRenewalDate(), l.getStatus(), today),
 				l.isAutoRenewal(), l.getRenewalDecision(), l.getPortalUrl(), l.getLoginEmail(), l.getLoginPassword() != null,
-				l.getBillingEmail(), l.getPaymentMethod(), l.getCardLast4(), l.getStatus(), l.getNotes(), false,
+				l.getBillingEmail(), l.getPaymentMethod(), l.getCardLast4(), l.getStatus(), l.getNotes(), false, false,
 				l.getVersion(), l.getCreatedAt(), l.getUpdatedAt());
 	}
 

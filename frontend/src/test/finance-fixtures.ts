@@ -62,6 +62,7 @@ export function licence(overrides: Partial<Licence> = {}): Licence {
     status: 'ACTIVE',
     notes: null,
     canEdit: false,
+    canManage: false,
     version: 2,
     createdAt: '2026-01-01T04:00:00Z',
     updatedAt: '2026-10-01T04:00:00Z',

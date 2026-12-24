@@ -38,8 +38,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Tools &amp; Licences for every signed-in user: the Finance Tracker's licences of the departments they may see, and
- * changes to those they manage ({@code ToolAccess}). Not a department tool, so no module switch applies.
+ * Tools &amp; Licences for every signed-in user: the Finance Tracker's licences of the departments they may see. Everyone
+ * adds and edits their own department's tools; managers also delete them and reveal saved passwords
+ * ({@code ToolAccess}). Not a department tool, so no module switch applies.
  */
 @RestController
 @RequestMapping("/api/tools-licences")
@@ -111,7 +112,7 @@ public class ToolsLicencesController {
 		return ResponseEntity.noContent().build();
 	}
 
-	/** The saved login password, for the tool's editors; audited and never cached. */
+	/** The saved login password, for the department's managers; audited and never cached. */
 	@PostMapping("/{id}/password")
 	public ResponseEntity<RevealedPassword> revealPassword(@PathVariable Long id,
 			@AuthenticationPrincipal AuthenticatedUser user, HttpServletRequest http) {
