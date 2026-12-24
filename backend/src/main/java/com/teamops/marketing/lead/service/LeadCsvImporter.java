@@ -15,8 +15,6 @@ import java.util.stream.Collectors;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
-import com.teamops.common.audit.AuditAction;
-import com.teamops.common.audit.AuditService;
 import com.teamops.common.csv.CsvColumn;
 import com.teamops.common.csv.CsvImporter;
 import com.teamops.common.csv.RowReader;
@@ -30,14 +28,14 @@ import com.teamops.marketing.content.repository.ContentItemRepository;
 import com.teamops.marketing.email.entity.EmailCampaign;
 import com.teamops.marketing.email.repository.EmailCampaignRepository;
 import com.teamops.marketing.lead.dto.LeadDtos.SourceFields;
+import com.teamops.marketing.lead.entity.EmailEngagement;
 import com.teamops.marketing.lead.entity.LeadFollowUpStatus;
 import com.teamops.marketing.lead.entity.LeadOrigin;
 import com.teamops.marketing.lead.entity.LeadRecordType;
 import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
-import com.teamops.marketing.lead.entity.MarketingLead;
+import com.teamops.marketing.lead.entity.LeadType;
 import com.teamops.marketing.lead.repository.LeadQuery.LinkKind;
-import com.teamops.marketing.lead.repository.MarketingLeadRepository;
 import com.teamops.marketing.paid.entity.PaidCampaign;
 import com.teamops.marketing.paid.repository.PaidCampaignRepository;
 import com.teamops.marketing.service.MarketingContextService;
@@ -48,19 +46,20 @@ import com.teamops.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Imports marketing leads, e.g. a website form or CRM export. Rows follow the same rules as leads entered by hand:
- * a name for an individual or a company for a company-only lead, not in the future, in an open month (any past month
- * for a Super Admin), and a {@code campaign} that fits the source ({@link LeadRules}), matched by
- * external id or URL, or else by a unique name. A row with an {@code external_id} already imported, or an email
- * already recorded on the same date, is rejected.
+ * Imports marketing leads, e.g. a website form or CRM export. Rows follow the same rules as leads entered by hand
+ * ({@link LeadImports#check}): a name for an individual or a company for a company-only lead, not in the future, in an
+ * open month when the lead counts (any past month for a Super Admin), and a {@code campaign} that fits the source
+ * ({@link LeadRules}), matched by external id or URL, or else by a unique name. A row with an {@code external_id}
+ * already imported, or a lead already recorded for the same email or company on the same date, is rejected.
  */
 @Component
 @RequiredArgsConstructor
-public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
+public class LeadCsvImporter implements CsvImporter<LeadImportRow> {
 
 	public static final String TYPE = "marketing-leads";
 
 	private static final List<CsvColumn> COLUMNS = List.of(
+			CsvColumn.optional("lead_type", "PROSPECTIVE (default), PROMOTIONAL_ENQUIRY or JOB_ENQUIRY; only prospective leads count towards targets", "PROSPECTIVE"),
 			CsvColumn.optional("record_type", "INDIVIDUAL (default) or COMPANY", "INDIVIDUAL"),
 			CsvColumn.optional("name", "Full name; required for an individual", "Anita Rao"),
 			CsvColumn.required("source", "Lead source, e.g. EMAIL_CAMPAIGN, WEBSITE_FORM_SUBMISSION, LINKEDIN_LIKE, REFERRAL (the older ORGANIC, EMAIL, LINKEDIN and WEBSITE still work)", "EMAIL_CAMPAIGN"),
@@ -74,6 +73,10 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 			CsvColumn.optional("company_website", "Company website URL", "https://acme.example"),
 			CsvColumn.optional("company_linkedin_url", "Company LinkedIn page URL", ""),
 			CsvColumn.optional("country", "Country", "Australia"),
+			CsvColumn.optional("location", "Contact or visitor location, e.g. city and state", "Sydney, NSW"),
+			CsvColumn.optional("industry", "Company industry", "Information Technology"),
+			CsvColumn.optional("company_size", "Employees count", "51-200"),
+			CsvColumn.optional("company_location", "Company location", "Melbourne, Australia"),
 			CsvColumn.optional("campaign_name", "Campaign name (email, LinkedIn campaign or lead form)", ""),
 			CsvColumn.optional("event_name", "Event name (booth visitor, event registration)", ""),
 			CsvColumn.optional("webinar_name", "Webinar name (webinar registration or attendee)", ""),
@@ -84,6 +87,8 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 			CsvColumn.optional("post_url", "Post URL (LinkedIn, Facebook)", ""),
 			CsvColumn.optional("source_details", "Source details", ""),
 			CsvColumn.optional("referred_by", "Referred by", ""),
+			CsvColumn.optional("traffic_source", "Traffic source of a tracked visitor (tracking tool, website visitor), e.g. Google", ""),
+			CsvColumn.optional("email_engagement", "OPENED or CLICKED (email campaign leads)", ""),
 			CsvColumn.optional("status", "NEW (default), CONTACTED, QUALIFIED, CONVERTED, LOST, DISQUALIFIED or SPAM", "NEW"),
 			CsvColumn.optional("follow_up_status", "NOT_STARTED (default), PENDING, SCHEDULED, IN_PROGRESS, COMPLETED, OVERDUE or NOT_REQUIRED", "NOT_STARTED"),
 			CsvColumn.optional("campaign", "Linked email or paid campaign (external id or name), or content (URL or title)", "SAP Testing Services Outreach"),
@@ -93,9 +98,11 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 			CsvColumn.optional("sales_update", "S-Team update, up to 2000 characters", ""),
 			CsvColumn.optional("external_id", "The lead's id in the source system (prevents duplicates)", "WEB-20431"));
 
+	private static final LeadImports.Columns CHECKED = new LeadImports.Columns("name", "company", "lead_date", "email");
+
 	private final LeadService leadService;
 
-	private final MarketingLeadRepository leadRepository;
+	private final LeadImports imports;
 
 	private final EmailCampaignRepository emailCampaignRepository;
 
@@ -106,15 +113,6 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 	private final DepartmentRepository departmentRepository;
 
 	private final UserRepository userRepository;
-
-	private final AuditService auditService;
-
-	public record Row(LeadRecordType recordType, String name, LeadSourceType source, LocalDate leadDate,
-			LocalTime receivedTime, String designation, String company, String email, String phone, String linkedinUrl,
-			String companyWebsite, String companyLinkedinUrl, String country, SourceFields sourceFields,
-			LeadStatus status, LeadFollowUpStatus followUpStatus, Long emailCampaignId, Long paidCampaignId,
-			Long contentItemId, Long ownerId, Long departmentId, String notes, String salesUpdate, String externalId) {
-	}
 
 	@Override
 	public String type() {
@@ -142,7 +140,7 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 	}
 
 	@Override
-	public ImportSession<Row> open(AuthenticatedUser actor) {
+	public ImportSession<LeadImportRow> open(AuthenticatedUser actor) {
 		Map<String, User> owners = userRepository.findActiveWithPermission(MarketingContextService.MARKETING_VIEW, UserStatus.ACTIVE)
 			.stream()
 			.collect(Collectors.toMap(u -> u.getEmail().toLowerCase(Locale.ROOT), Function.identity(), (a, b) -> a));
@@ -162,7 +160,8 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 		return new ImportSession<>() {
 
 			@Override
-			public Row parse(RowReader row) {
+			public LeadImportRow parse(RowReader row) {
+				LeadType leadType = row.choice("lead_type", LeadType.class);
 				LeadRecordType recordType = row.choice("record_type", LeadRecordType.class);
 				String name = row.text("name", 200);
 				LeadSourceType source = source(row);
@@ -176,10 +175,16 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 				String companyWebsite = row.url("company_website", 500, false);
 				String companyLinkedinUrl = row.url("company_linkedin_url", 500, false);
 				String country = row.text("country", 100);
+				String location = row.text("location", 200);
+				String industry = row.text("industry", 200);
+				String companySize = row.text("company_size", 50);
+				String companyLocation = row.text("company_location", 200);
 				SourceFields sourceFields = new SourceFields(row.text("campaign_name", 200), row.text("event_name", 200),
 						row.text("webinar_name", 200), row.text("content_downloaded", 500),
 						row.text("pages_visited", 2000), row.text("form_name", 200), row.text("landing_page", 500),
-						row.text("post_url", 500), row.text("source_details", 2000), row.text("referred_by", 200));
+						row.text("post_url", 500), row.text("source_details", 2000), row.text("referred_by", 200),
+						row.text("traffic_source", 100));
+				EmailEngagement engagement = row.choice("email_engagement", EmailEngagement.class);
 				LeadStatus status = row.choice("status", LeadStatus.class);
 				LeadFollowUpStatus followUp = row.choice("follow_up_status", LeadFollowUpStatus.class);
 				String campaign = row.text("campaign", 1000);
@@ -192,19 +197,6 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 					return null;
 				}
 				LeadRecordType type = recordType == null ? LeadRecordType.INDIVIDUAL : recordType;
-				try {
-					leadService.requireIdentity(type, name, company);
-				}
-				catch (ApiException ex) {
-					row.error(type == LeadRecordType.COMPANY ? "company" : "name", ex.getMessage());
-				}
-				try {
-					leadService.requireCountable(leadDate, actor);
-					leadService.requireReceivedNotFuture(leadDate, receivedTime);
-				}
-				catch (ApiException ex) {
-					row.error("lead_date", ex.getMessage());
-				}
 
 				Long emailCampaignId = null;
 				Long paidCampaignId = null;
@@ -262,60 +254,24 @@ public class LeadCsvImporter implements CsvImporter<LeadCsvImporter.Row> {
 						departmentId = department.getId();
 					}
 				}
-				if (externalId != null && leadRepository.existsByProviderAndExternalId(LeadOrigin.CSV, externalId)) {
-					row.error("external_id", "This lead was already imported");
-				}
-				else if (type == LeadRecordType.INDIVIDUAL && email != null
-						&& leadRepository.existsByEmailIgnoreCaseAndLeadDate(email, leadDate)) {
-					row.error("email", "A lead with this email is already recorded on this date");
-				}
-				return row.valid() ? new Row(type, name, source, leadDate, receivedTime, designation, company, email,
-						phone, linkedinUrl, companyWebsite, companyLinkedinUrl, country, sourceFields,
-						status == null ? LeadStatus.NEW : status,
-						followUp == null ? LeadFollowUpStatus.NOT_STARTED : followUp, emailCampaignId, paidCampaignId,
-						contentItemId, ownerId, departmentId, notes, salesUpdate, externalId) : null;
+				LeadImportRow lead = new LeadImportRow(LeadOrigin.CSV, externalId,
+						leadType == null ? LeadType.PROSPECTIVE : leadType, type, name, designation, company, email, phone,
+						linkedinUrl, companyWebsite, companyLinkedinUrl, country, location, industry, companySize,
+						companyLocation, source, sourceFields, engagement, leadDate, receivedTime,
+						status == null ? LeadStatus.NEW : status, followUp == null ? LeadFollowUpStatus.NOT_STARTED : followUp,
+						emailCampaignId, paidCampaignId, contentItemId, ownerId, departmentId, notes, salesUpdate);
+				imports.check(row, lead, CHECKED, actor);
+				return row.valid() ? lead : null;
 			}
 
 			@Override
-			public String key(Row record) {
-				if (record.externalId() != null) {
-					return "id:" + record.externalId();
-				}
-				if (record.recordType() == LeadRecordType.COMPANY) {
-					return "company:" + record.company().toLowerCase(Locale.ROOT) + "|" + record.leadDate();
-				}
-				return record.email() != null ? "email:" + record.email().toLowerCase(Locale.ROOT) + "|" + record.leadDate()
-						: "name:" + record.name().toLowerCase(Locale.ROOT) + "|" + record.leadDate();
+			public String key(LeadImportRow record) {
+				return LeadImports.key(record);
 			}
 
 			@Override
-			public int commit(List<Row> records) {
-				for (Row record : records) {
-					LeadService.Links links = leadService.resolveLinks(record.source(), record.emailCampaignId(),
-							record.paidCampaignId(), record.contentItemId(), record.leadDate());
-					MarketingLead lead = new MarketingLead();
-					lead.setSourceType(record.source());
-					lead.setLeadDate(record.leadDate());
-					lead.setReceivedTime(record.receivedTime());
-					LeadService.applyContact(lead, record.recordType(), record.name(), record.designation(),
-							record.company(), record.email(), record.phone(), record.linkedinUrl(),
-							record.companyWebsite(), record.companyLinkedinUrl(), record.country());
-					LeadService.applySourceFields(lead, record.sourceFields());
-					lead.setStatus(record.status());
-					lead.setFollowUpStatus(record.followUpStatus());
-					lead.setEmailCampaign(links.email());
-					lead.setPaidCampaign(links.paid());
-					lead.setContentItem(links.content());
-					lead.setOwner(record.ownerId() == null ? null : userRepository.getReferenceById(record.ownerId()));
-					lead.setDepartment(record.departmentId() == null ? null
-							: departmentRepository.getReferenceById(record.departmentId()));
-					lead.setNotes(record.notes());
-					lead.setSalesUpdate(record.salesUpdate());
-					MarketingLead saved = leadService.insert(lead, LeadOrigin.CSV, record.externalId(), actor);
-					auditService.record(AuditAction.LEAD_CREATED, actor.id(), LeadService.ENTITY, saved.getId(),
-							LeadService.createdDetails(saved), null);
-				}
-				return records.size();
+			public int commit(List<LeadImportRow> records) {
+				return imports.commit(records, actor);
 			}
 
 		};

@@ -182,23 +182,33 @@ The Targets page offers month, quarter and year views and a monthly trend chart 
 
 The flow follows the three diagrams in `docs/leads-feature`.
 
+- **Lead type** (`LeadType`, V46), chosen first:
+  - **Prospective lead**: a possible customer. The default, and the only type that counts.
+  - **Promotional enquiry** (someone selling their own services) and **Job enquiry** (someone asking for a job): kept,
+    filtered and downloaded, but counted nowhere (no target, total, trend, conversion share, dashboard or report).
+  - `LeadType.counted()` and `MarketingLead.counted()` (prospective and not spam); SQL counts use
+    `LeadQuery.PROSPECTIVE` / `LeadQuery.COUNTED`. Only counted leads are held by the month lock, so an enquiry can be
+    added, retyped or deleted in a closed month; changing a lead into or out of Prospective is a change of its month's
+    counts and needs an open month.
 - **Record type:**
   - **Individual contact**: full name (required), designation, email, contact number and LinkedIn profile.
   - **Company only**: company name (required). The personal fields are cleared.
-  - Both have company name, company website, company LinkedIn page, country, and date received (required) with an
-    optional time (business time zone).
+  - Both have company name, company website, company LinkedIn page, industry, employees count, company location,
+    country, location (the contact's or visitor's), and date received (required) with an optional time (business time
+    zone).
 - **Lead source** (`LeadSourceType`): 23 detailed sources, plus Paid campaign and Blog kept from before. Each asks for
   its own extra fields. The fields a source doesn't ask for are cleared on save.
 
 | Source | Extra fields | Channel |
 |---|---|---|
-| Email campaign | Campaign name | Email |
+| Email campaign | Campaign name, Pages visited (clicked through); plus the email engagement, Opened or Opened and clicked | Email |
 | LinkedIn campaign | Campaign name | LinkedIn |
 | Booth visitor, Event registration | Event name | Other |
 | Webinar registration, Webinar attendee | Webinar name | Other |
 | Website content download | Content downloaded, Pages visited | Website |
 | Website form submission | Form name, Pages visited | Website |
-| Tracking tool, Website visitor, Direct | Landing page, Pages visited | Website |
+| Tracking tool (RB2B), Website visitor | Traffic source (Google, LinkedIn, Bing…), Landing page, Pages visited | Website |
+| Direct | Landing page, Pages visited | Website |
 | Google organic search | Landing page, Pages visited | Organic |
 | LinkedIn like, comment, share | Post URL | LinkedIn |
 | LinkedIn lead form submission | Campaign name, Form name | LinkedIn |
@@ -227,8 +237,27 @@ The flow follows the three diagrams in `docs/leads-feature`.
   it came from (`LeadRules`).
 - Leads feed the Website Leads target (every counted lead in the month) and the per-channel lead targets. The leads page
   shows the month against the Website Leads target, with each channel against its own target.
-- The list filters by channel, status and follow-up status (API also takes `sourceType`). It sorts by date, name,
+- The list has a tab per lead type (Prospective first, and All types) and filters by channel, status, follow-up
+  status, record type and email engagement (API also takes `sourceType`, `from` and `to`). It sorts by date, name,
   company, last contacted or follow-up.
+- **Download report** opens a dialog: lead types (ticked from the current tab), the page's month, a date range or all
+  dates, channel, status, follow-up, record type and engagement. The CSV has every lead field, a "Counts as a lead"
+  column, and a file name after the filters (e.g. `leads-job-enquiry-from-2026-09-01-to-2026-09-30.csv`).
+
+### Bulk upload (CSV or Excel)
+
+The Leads page's **Bulk upload** menu offers three imports, all through the shared import flow (preview, then commit).
+Each asks first for the **lead type** of every row in the file.
+
+| Upload | Type | Reads | Becomes |
+|---|---|---|---|
+| Email campaign report | `email-campaign-leads` | First Name, Last Name, Company Name, Lead Email (required), Job title, LinkedIn, Audience Action, Lead Clicked Source URL, Engagement Date, Phone, Location | Individual Email campaign leads. Needs a campaign name or a linked email campaign; an optional date for rows without one. Every contact is imported, with its engagement (Opened, or Opened and clicked) and the clicked pages. The report may have the Audience Action and Clicked URL headers swapped; each row is read by its content |
+| RB2B visitors | `rb2b-leads` | Company sheet: Company Name, Industry, Visitor Location, Employees count, Company Website, Company LinkedIn URL, Company Location, Source, Pages Visited, Date and Time. Personal sheet: First Name, Last Name, Work Email, Phone Number, Job Title, Company Name, LinkedIn, Visitor Location, Source, Pages Visited | Tracking tool leads: a row with a name or email is an individual, otherwise company only. Source → Traffic source, first page → Landing page. "Date and Time" such as `08/09/2026 12:44 AM EDT` (month first) is converted to business time; rows without one take the upload's date (today by default) |
+| Leads | `marketing-leads` | The lead template (every lead field, including `lead_type`) | Any lead |
+
+- "NA", "N/A", "-" and similar count as empty; bare domains get `https://`; duplicates (the same email on the same day,
+  the same company-only company on the same day, or an already imported external id) are invalid rows.
+- Prospective rows follow the month lock like hand-made leads (closed months only for a Super Admin).
 
 ## Backlinks (brief sections 45–46)
 
@@ -285,14 +314,18 @@ The flow follows the three diagrams in `docs/leads-feature`.
   2. **Preview:** returns valid rows, invalid rows and each row's errors (including duplicates) and saves nothing.
   3. **Commit:** must send the preview's checksum, so only the previewed file is imported. It re-validates in one
      transaction and refuses invalid rows unless `skipInvalid=true`.
-- Bad data is never inserted silently. Limits: UTF-8 CSV, 2 MB, 5,000 rows.
+- Bad data is never inserted silently. Limits: UTF-8 CSV or Excel workbook (`.xlsx`, read by `XlsxReader`: every
+  sheet with at least one of the import's columns, the others are listed as skipped), 2 MB, 5,000 rows. Headers match
+  ignoring case, spaces and punctuation, and a column may accept other names (`CsvColumn.alias`).
+- An import may declare **options** chosen once for the whole file (`CsvImporter.options`, e.g. the lead type), sent
+  as `option.<key>`. They are part of the checksum, so the commit must send the same ones.
 
 | Data | Import | Export |
 |---|---|---|
 | SEO rankings | `seo-rankings` | ranking table CSV |
 | Email campaigns | `email-campaigns` | campaign list CSV |
 | Paid campaign results | `paid-campaign-results` | campaign list CSV |
-| Leads | `marketing-leads` | lead list CSV |
+| Leads | `marketing-leads`, `email-campaign-leads`, `rb2b-leads` (CSV or Excel) | lead report CSV (Download report) |
 | Backlinks | `backlinks` | backlink list CSV |
 | Content | — | content list CSV |
 | Keywords | **not yet** | through the ranking table export |

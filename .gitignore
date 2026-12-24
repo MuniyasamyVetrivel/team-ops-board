@@ -28,3 +28,6 @@ Thumbs.db
 
 # Private, never committed (real team data, temporary passwords)
 /private/
+
+# Sample lead reports with real contact details (keep local)
+/docs/lead_source/

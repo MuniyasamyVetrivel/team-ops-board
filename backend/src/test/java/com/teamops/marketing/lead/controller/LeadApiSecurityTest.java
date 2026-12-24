@@ -153,7 +153,7 @@ class LeadApiSecurityTest {
 		mvc.perform(get("/api/marketing/leads/export").header(HttpHeaders.AUTHORIZATION, bearer(VIEWER)))
 			.andExpect(status().isOk())
 			.andExpect(header().string(HttpHeaders.CONTENT_TYPE, containsString("text/csv")))
-			.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("marketing-leads.csv")))
+			.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("leads.csv")))
 			.andExpect(header().string("X-Content-Type-Options", "nosniff"));
 	}
 

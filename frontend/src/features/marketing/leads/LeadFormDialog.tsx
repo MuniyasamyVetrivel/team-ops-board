@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Building, LoaderCircle, Lock, Trash2, User } from 'lucide-react';
+import { BriefcaseBusiness, Building, LoaderCircle, Lock, Megaphone, Trash2, User, UserSearch, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -23,11 +23,12 @@ import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 
 import { useMarketingContext } from '../api';
-import { LEAD_FOLLOW_UP_STATUSES, LEAD_STATUSES, useCreateLead, useDeleteLead, useLeadLinkOptions, useUpdateLead, type Lead, type LeadRecordType, type LinkKind, type LinkOption, type SaveLeadInput } from './api';
-import { LEAD_FOLLOW_UP_LABELS, LEAD_RECORD_TYPE_LABELS, LEAD_STATUS_LABELS, LINK_KIND_HINTS, LINK_KIND_LABELS, linkFields } from './lead-meta';
+import { EMAIL_ENGAGEMENTS, LEAD_FOLLOW_UP_STATUSES, LEAD_STATUSES, LEAD_TYPES, useCreateLead, useDeleteLead, useLeadLinkOptions, useUpdateLead, type Lead, type LeadRecordType, type LeadType, type LinkKind, type LinkOption, type SaveLeadInput } from './api';
+import { EMAIL_ENGAGEMENT_LABELS, LEAD_FOLLOW_UP_LABELS, LEAD_RECORD_TYPE_LABELS, LEAD_STATUS_LABELS, LEAD_TYPE_HINTS, LEAD_TYPE_LABELS, LINK_KIND_HINTS, LINK_KIND_LABELS, linkFields } from './lead-meta';
 import { LEAD_SOURCE_GROUPS, LEAD_SOURCE_TYPES, linkFits, linkKindFor, SOURCE_FIELD_KEYS, SOURCE_FIELD_META, sourceFieldsFor, sourceLabel, type LeadSourceType, type SourceFieldKey } from './lead-sources';
 
 const SERVER_FIELDS = [
+  'leadType',
   'recordType',
   'name',
   'designation',
@@ -38,7 +39,12 @@ const SERVER_FIELDS = [
   'companyWebsite',
   'companyLinkedinUrl',
   'country',
+  'location',
+  'industry',
+  'companySize',
+  'companyLocation',
   'sourceType',
+  'emailEngagement',
   'leadDate',
   'receivedTime',
   'status',
@@ -58,6 +64,8 @@ const SERVER_FIELDS = [
 const GRID = 'grid gap-x-4 gap-y-4 sm:grid-cols-2 [&>*]:min-w-0';
 const FIT = 'min-w-0 sm:min-w-0 [&>select]:w-full sm:[&>select]:w-full [&>select]:truncate';
 
+const LEAD_TYPE_ICONS: Record<LeadType, LucideIcon> = { PROSPECTIVE: UserSearch, PROMOTIONAL_ENQUIRY: Megaphone, JOB_ENQUIRY: BriefcaseBusiness };
+
 const COUNTRIES = ['Australia', 'India', 'New Zealand', 'Singapore', 'United Arab Emirates', 'United Kingdom', 'United States'];
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -73,6 +81,7 @@ const text = (max: number) => z.string().max(max, `At most ${max} characters`);
 function leadSchema(today: string) {
   return z
     .object({
+      leadType: z.enum(['PROSPECTIVE', 'PROMOTIONAL_ENQUIRY', 'JOB_ENQUIRY']),
       recordType: z.enum(['INDIVIDUAL', 'COMPANY']),
       name: text(200),
       designation: text(200),
@@ -87,7 +96,12 @@ function leadSchema(today: string) {
       companyWebsite: text(500),
       companyLinkedinUrl: text(500),
       country: text(100),
+      location: text(200),
+      industry: text(200),
+      companySize: text(50),
+      companyLocation: text(200),
       sourceType: z.enum(SOURCE_TYPES),
+      emailEngagement: z.enum(['', 'OPENED', 'CLICKED']),
       sourceFields: z.object(Object.fromEntries(SOURCE_FIELD_KEYS.map((key) => [key, text(SOURCE_FIELD_META[key].max)])) as Record<SourceFieldKey, z.ZodString>),
       linkId: z.string(),
       leadDate: z
@@ -132,6 +146,7 @@ function toSaveLead(values: Values): SaveLeadInput {
   const linkKind = linkKindFor(values.sourceType);
   const link = linkKind && values.linkId ? Number(values.linkId) : null;
   return {
+    leadType: values.leadType,
     recordType: values.recordType,
     name: individual ? blank(values.name) : null,
     designation: individual ? blank(values.designation) : null,
@@ -142,8 +157,13 @@ function toSaveLead(values: Values): SaveLeadInput {
     companyWebsite: blank(values.companyWebsite),
     companyLinkedinUrl: blank(values.companyLinkedinUrl),
     country: blank(values.country),
+    location: blank(values.location),
+    industry: blank(values.industry),
+    companySize: blank(values.companySize),
+    companyLocation: blank(values.companyLocation),
     sourceType: values.sourceType,
     sourceFields: sourceFieldsFor(values.sourceType, values.sourceFields),
+    emailEngagement: values.sourceType === 'EMAIL_CAMPAIGN' && values.emailEngagement ? values.emailEngagement : null,
     ...linkFields(linkKind, link),
     departmentId: values.departmentId ? Number(values.departmentId) : null,
     leadDate: values.leadDate,
@@ -214,6 +234,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = useForm<Values>({
     resolver: zodResolver(leadSchema(today)),
     defaultValues: {
+      leadType: lead?.leadType ?? 'PROSPECTIVE',
       recordType: lead?.recordType ?? 'INDIVIDUAL',
       name: lead?.name ?? '',
       designation: lead?.designation ?? '',
@@ -224,7 +245,12 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
       companyWebsite: lead?.companyWebsite ?? '',
       companyLinkedinUrl: lead?.companyLinkedinUrl ?? '',
       country: lead?.country ?? '',
+      location: lead?.location ?? '',
+      industry: lead?.industry ?? '',
+      companySize: lead?.companySize ?? '',
+      companyLocation: lead?.companyLocation ?? '',
       sourceType: lead?.sourceType ?? 'WEBSITE_FORM_SUBMISSION',
+      emailEngagement: lead?.emailEngagement ?? '',
       sourceFields: Object.fromEntries(SOURCE_FIELD_KEYS.map((key) => [key, lead?.sourceFields[key] ?? ''])) as Record<SourceFieldKey, string>,
       linkId: lead?.link ? String(lead.link.id) : '',
       leadDate: lead?.leadDate ?? today,
@@ -238,6 +264,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
       salesUpdate: lead?.salesUpdate ?? '',
     },
   });
+  const leadType = useWatch({ control, name: 'leadType' });
   const recordType = useWatch({ control, name: 'recordType' });
   const sourceType = useWatch({ control, name: 'sourceType' });
   const linkId = useWatch({ control, name: 'linkId' });
@@ -291,10 +318,36 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
     <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
       <DialogHeader>
         <DialogTitle>{editing ? `Edit ${lead.code}` : 'New lead'}</DialogTitle>
-        <DialogDescription>Each lead counts towards the Website Leads target and its channel&apos;s target in the month it was received. Spam counts nowhere.</DialogDescription>
+        <DialogDescription>A prospective lead counts towards the Website Leads target and its channel&apos;s target in the month it was received. Promotional and job enquiries, and spam, count nowhere.</DialogDescription>
       </DialogHeader>
       <DialogBody className="space-y-6">
         <FormBanner message={banner} />
+
+        <fieldset className="space-y-2" disabled={locked}>
+          <legend className="text-sm font-medium">Lead type</legend>
+          <div role="radiogroup" aria-label="Lead type" className="grid gap-2 sm:grid-cols-3">
+            {LEAD_TYPES.map((type) => {
+              const Icon = LEAD_TYPE_ICONS[type];
+              const checked = leadType === type;
+              return (
+                <label
+                  key={type}
+                  className={cn(
+                    'flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-60',
+                    checked ? 'border-primary bg-primary/5 font-medium' : 'hover:bg-muted/50',
+                  )}
+                >
+                  <input type="radio" value={type} className="sr-only" {...register('leadType')} />
+                  <Icon className={cn('mt-0.5 size-4 shrink-0', checked ? 'text-primary' : 'text-muted-foreground')} aria-hidden />
+                  <span className="min-w-0">
+                    {LEAD_TYPE_LABELS[type]}
+                    <span className="block text-xs font-normal text-muted-foreground">{LEAD_TYPE_HINTS[type]}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Record type</legend>
@@ -360,6 +413,18 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
             <FormField id="lead-company-linkedin" label="Company LinkedIn page" error={errors.companyLinkedinUrl?.message}>
               <Input type="url" placeholder="https://www.linkedin.com/company/…" {...field('companyLinkedinUrl', 'lead-company-linkedin')} {...register('companyLinkedinUrl')} />
             </FormField>
+            <FormField id="lead-industry" label="Industry" error={errors.industry?.message}>
+              <Input {...field('industry', 'lead-industry')} {...register('industry')} />
+            </FormField>
+            <FormField id="lead-company-size" label="Employees count" error={errors.companySize?.message}>
+              <Input placeholder="51-200" {...field('companySize', 'lead-company-size')} {...register('companySize')} />
+            </FormField>
+            <FormField id="lead-company-location" label="Company location" error={errors.companyLocation?.message}>
+              <Input {...field('companyLocation', 'lead-company-location')} {...register('companyLocation')} />
+            </FormField>
+            <FormField id="lead-location" label={individual ? 'Contact location' : 'Visitor location'} error={errors.location?.message}>
+              <Input placeholder="City, state" {...field('location', 'lead-location')} {...register('location')} />
+            </FormField>
           </div>
         </Section>
 
@@ -367,7 +432,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
           {locked && (
             <p className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
               <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
-              The lead&apos;s month is closed, so its date and source stay as counted. Everything else can still change.
+              The lead&apos;s month is closed, so its type, date and source stay as counted. Everything else can still change.
             </p>
           )}
           <div className={GRID}>
@@ -403,6 +468,18 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
             </FormField>
           </div>
           <div className={GRID}>
+            {sourceType === 'EMAIL_CAMPAIGN' && (
+              <FormField id="lead-engagement" label="Email engagement">
+                <Select id="lead-engagement" className={FIT} {...register('emailEngagement')}>
+                  <option value="">Not recorded</option>
+                  {EMAIL_ENGAGEMENTS.map((e) => (
+                    <option key={e} value={e}>
+                      {EMAIL_ENGAGEMENT_LABELS[e]}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
             {LEAD_SOURCE_TYPES[sourceType].fields.map((key) => {
               const meta = SOURCE_FIELD_META[key];
               const id = `lead-source-${key}`;

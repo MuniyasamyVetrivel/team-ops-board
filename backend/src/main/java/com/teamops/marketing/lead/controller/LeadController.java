@@ -1,10 +1,13 @@
 package com.teamops.marketing.lead.controller;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -22,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.teamops.common.exception.ApiException;
 import com.teamops.common.security.AuthenticatedUser;
 import com.teamops.common.web.ClientInfo;
 import com.teamops.common.web.PageRequests;
@@ -34,9 +38,12 @@ import com.teamops.marketing.lead.dto.LeadDtos.LeadSummary;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadTrend;
 import com.teamops.marketing.lead.dto.LeadDtos.LinkOption;
 import com.teamops.marketing.lead.dto.LeadDtos.SaveLead;
+import com.teamops.marketing.lead.entity.EmailEngagement;
 import com.teamops.marketing.lead.entity.LeadFollowUpStatus;
+import com.teamops.marketing.lead.entity.LeadRecordType;
 import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
+import com.teamops.marketing.lead.entity.LeadType;
 import com.teamops.marketing.lead.repository.LeadQuery.LinkKind;
 import com.teamops.marketing.lead.service.LeadService;
 import com.teamops.marketing.lead.service.LeadService.LeadFilter;
@@ -47,7 +54,9 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Marketing leads: LEAD_VIEW reads (list, detail, summary, trend, link options, export), LEAD_EDIT changes. The list
- * takes an optional month/year (by lead date); the summary and trend default to the current business month.
+ * and the export take an optional month/year and date range (by lead date) and filter by lead type, record type,
+ * channel, source, status, follow-up and email engagement; the summary and trend (prospective leads only) default to
+ * the current business month.
  */
 @RestController
 @RequestMapping("/api/marketing/leads")
@@ -66,17 +75,23 @@ public class LeadController {
 	@GetMapping
 	@PreAuthorize("hasAuthority('LEAD_VIEW')")
 	public PageResponse<LeadItem> search(@RequestParam(required = false) String search,
+			@RequestParam(required = false) Set<LeadType> leadType,
+			@RequestParam(required = false) Set<LeadRecordType> recordType,
 			@RequestParam(required = false) Set<LeadSource> source,
 			@RequestParam(required = false) Set<LeadSourceType> sourceType,
 			@RequestParam(required = false) Set<LeadStatus> status,
 			@RequestParam(required = false) Set<LeadFollowUpStatus> followUp,
+			@RequestParam(required = false) Set<EmailEngagement> engagement,
 			@RequestParam(required = false) Long ownerId, @RequestParam(required = false) Integer month,
-			@RequestParam(required = false) Integer year, @RequestParam(required = false) Long emailCampaignId,
-			@RequestParam(required = false) Long paidCampaignId, @RequestParam(required = false) Long contentItemId,
+			@RequestParam(required = false) Integer year,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+			@RequestParam(required = false) Long emailCampaignId, @RequestParam(required = false) Long paidCampaignId,
+			@RequestParam(required = false) Long contentItemId,
 			@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
 			@RequestParam(required = false) String sort, @AuthenticationPrincipal AuthenticatedUser viewer) {
-		LeadFilter filter = new LeadFilter(search, source, sourceType, status, followUp, ownerId,
-				optionalPeriod(month, year), emailCampaignId, paidCampaignId, contentItemId);
+		LeadFilter filter = filter(search, leadType, recordType, source, sourceType, status, followUp, engagement, ownerId,
+				optionalPeriod(month, year), from, to, emailCampaignId, paidCampaignId, contentItemId);
 		return leadService.search(filter, PageRequests.of(page, size, sort, SORTS, "date,desc"), viewer);
 	}
 
@@ -115,22 +130,61 @@ public class LeadController {
 	@GetMapping("/export")
 	@PreAuthorize("hasAuthority('LEAD_VIEW')")
 	public ResponseEntity<byte[]> export(@RequestParam(required = false) String search,
+			@RequestParam(required = false) Set<LeadType> leadType,
+			@RequestParam(required = false) Set<LeadRecordType> recordType,
 			@RequestParam(required = false) Set<LeadSource> source,
 			@RequestParam(required = false) Set<LeadSourceType> sourceType,
 			@RequestParam(required = false) Set<LeadStatus> status,
 			@RequestParam(required = false) Set<LeadFollowUpStatus> followUp,
+			@RequestParam(required = false) Set<EmailEngagement> engagement,
 			@RequestParam(required = false) Long ownerId, @RequestParam(required = false) Integer month,
-			@RequestParam(required = false) Integer year, @RequestParam(required = false) Long emailCampaignId,
-			@RequestParam(required = false) Long paidCampaignId, @RequestParam(required = false) Long contentItemId) {
+			@RequestParam(required = false) Integer year,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+			@RequestParam(required = false) Long emailCampaignId, @RequestParam(required = false) Long paidCampaignId,
+			@RequestParam(required = false) Long contentItemId) {
 		MarketingPeriod period = optionalPeriod(month, year);
-		String fileName = period == null ? "marketing-leads.csv"
-				: "marketing-leads-%d-%02d.csv".formatted(period.year(), period.month());
+		LeadFilter filter = filter(search, leadType, recordType, source, sourceType, status, followUp, engagement, ownerId,
+				period, from, to, emailCampaignId, paidCampaignId, contentItemId);
 		return ResponseEntity.ok()
 			.contentType(TEXT_CSV)
-			.header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(fileName).build().toString())
+			.header(HttpHeaders.CONTENT_DISPOSITION,
+					ContentDisposition.attachment().filename(exportName(filter)).build().toString())
 			.header("X-Content-Type-Options", "nosniff")
-			.body(leadService.export(new LeadFilter(search, source, sourceType, status, followUp, ownerId, period,
-					emailCampaignId, paidCampaignId, contentItemId)));
+			.body(leadService.export(filter));
+	}
+
+	private static LeadFilter filter(String search, Set<LeadType> leadTypes, Set<LeadRecordType> recordTypes,
+			Set<LeadSource> sources, Set<LeadSourceType> sourceTypes, Set<LeadStatus> statuses,
+			Set<LeadFollowUpStatus> followUps, Set<EmailEngagement> engagements, Long ownerId, MarketingPeriod period,
+			LocalDate from, LocalDate to, Long emailCampaignId, Long paidCampaignId, Long contentItemId) {
+		if (from != null && to != null && from.isAfter(to)) {
+			throw ApiException.badRequest("INVALID_DATE_RANGE", "The start date is after the end date");
+		}
+		return new LeadFilter(search, leadTypes, recordTypes, sources, sourceTypes, statuses, followUps, engagements,
+				ownerId, period, from, to, emailCampaignId, paidCampaignId, contentItemId);
+	}
+
+	/**
+	 * e.g. {@code leads-job-enquiry-2026-09-01-to-2026-09-30.csv}: the one lead type downloaded, if only one, then the
+	 * month or the date range.
+	 */
+	static String exportName(LeadFilter filter) {
+		StringBuilder name = new StringBuilder("leads");
+		if (filter.leadTypes() != null && filter.leadTypes().size() == 1) {
+			name.append('-').append(filter.leadTypes().iterator().next().name().toLowerCase(Locale.ROOT).replace('_', '-'));
+		}
+		MarketingPeriod period = filter.period();
+		if (period != null) {
+			name.append("-%d-%02d".formatted(period.year(), period.month()));
+		}
+		if (filter.from() != null) {
+			name.append("-from-").append(filter.from());
+		}
+		if (filter.to() != null) {
+			name.append("-to-").append(filter.to());
+		}
+		return name.append(".csv").toString();
 	}
 
 	@GetMapping("/{id}")

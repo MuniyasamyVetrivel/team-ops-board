@@ -40,11 +40,12 @@ export type SourceFieldKey =
   | 'landingPage'
   | 'postUrl'
   | 'sourceDetails'
-  | 'referredBy';
+  | 'referredBy'
+  | 'trafficSource';
 
 export type SourceFields = Record<SourceFieldKey, string | null>;
 
-export const SOURCE_FIELD_KEYS: SourceFieldKey[] = ['campaignName', 'eventName', 'webinarName', 'contentDownloaded', 'pagesVisited', 'formName', 'landingPage', 'postUrl', 'sourceDetails', 'referredBy'];
+export const SOURCE_FIELD_KEYS: SourceFieldKey[] = ['campaignName', 'eventName', 'webinarName', 'contentDownloaded', 'pagesVisited', 'formName', 'landingPage', 'postUrl', 'sourceDetails', 'referredBy', 'trafficSource'];
 
 /** Label and length limit (as in SourceFields) of each detail. */
 export const SOURCE_FIELD_META: Record<SourceFieldKey, { label: string; max: number; multiline?: boolean; placeholder?: string }> = {
@@ -58,6 +59,7 @@ export const SOURCE_FIELD_META: Record<SourceFieldKey, { label: string; max: num
   postUrl: { label: 'Post URL', max: 500, placeholder: 'https://…' },
   sourceDetails: { label: 'Source details', max: 2000, multiline: true },
   referredBy: { label: 'Referred by', max: 200 },
+  trafficSource: { label: 'Traffic source', max: 100, placeholder: 'Google, LinkedIn, Bing…' },
 };
 
 interface SourceMeta {
@@ -69,7 +71,7 @@ interface SourceMeta {
 
 /** Mirrors LeadSourceType: label, channel and the details each source asks for. */
 export const LEAD_SOURCE_TYPES: Record<LeadSourceType, SourceMeta> = {
-  EMAIL_CAMPAIGN: { label: 'Email campaign', channel: 'EMAIL', fields: ['campaignName'] },
+  EMAIL_CAMPAIGN: { label: 'Email campaign', channel: 'EMAIL', fields: ['campaignName', 'pagesVisited'] },
   LINKEDIN_CAMPAIGN: { label: 'LinkedIn campaign', channel: 'LINKEDIN', fields: ['campaignName'] },
   BOOTH_VISITOR: { label: 'Booth visitor', channel: 'OTHER', fields: ['eventName'] },
   EVENT_REGISTRATION: { label: 'Event registration', channel: 'OTHER', fields: ['eventName'] },
@@ -77,8 +79,8 @@ export const LEAD_SOURCE_TYPES: Record<LeadSourceType, SourceMeta> = {
   WEBINAR_ATTENDEE: { label: 'Webinar attendee', channel: 'OTHER', fields: ['webinarName'] },
   WEBSITE_CONTENT_DOWNLOAD: { label: 'Website content download', channel: 'WEBSITE', fields: ['contentDownloaded', 'pagesVisited'] },
   WEBSITE_FORM_SUBMISSION: { label: 'Website form submission', channel: 'WEBSITE', fields: ['formName', 'pagesVisited'] },
-  TRACKING_TOOL: { label: 'Tracking tool', channel: 'WEBSITE', fields: ['landingPage', 'pagesVisited'] },
-  WEBSITE_VISITOR: { label: 'Website visitor', channel: 'WEBSITE', fields: ['landingPage', 'pagesVisited'] },
+  TRACKING_TOOL: { label: 'Tracking tool', channel: 'WEBSITE', fields: ['trafficSource', 'landingPage', 'pagesVisited'] },
+  WEBSITE_VISITOR: { label: 'Website visitor', channel: 'WEBSITE', fields: ['trafficSource', 'landingPage', 'pagesVisited'] },
   GOOGLE_ORGANIC_SEARCH: { label: 'Google organic search', channel: 'ORGANIC', fields: ['landingPage', 'pagesVisited'] },
   DIRECT: { label: 'Direct', channel: 'WEBSITE', fields: ['landingPage', 'pagesVisited'] },
   LINKEDIN_LIKE: { label: 'LinkedIn like', channel: 'LINKEDIN', fields: ['postUrl'] },

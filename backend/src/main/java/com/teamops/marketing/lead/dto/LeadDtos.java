@@ -10,11 +10,13 @@ import java.util.Map;
 import com.teamops.department.dto.DepartmentSummary;
 import com.teamops.marketing.common.LeadSource;
 import com.teamops.marketing.dto.MarketingDtos.Period;
+import com.teamops.marketing.lead.entity.EmailEngagement;
 import com.teamops.marketing.lead.entity.LeadFollowUpStatus;
 import com.teamops.marketing.lead.entity.LeadOrigin;
 import com.teamops.marketing.lead.entity.LeadRecordType;
 import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
+import com.teamops.marketing.lead.entity.LeadType;
 import com.teamops.marketing.lead.repository.LeadQuery.LinkKind;
 import com.teamops.marketing.target.dto.TargetDtos.TargetItem;
 import com.teamops.user.dto.UserSummary;
@@ -39,12 +41,14 @@ public final class LeadDtos {
 	 * A lead. {@code source} is the channel its {@code sourceType} counts towards; {@code displayName} is the contact's
 	 * name, or the company for a company-only lead. {@code countLocked}: its month is closed for the viewer, so the
 	 * fields that count towards targets (date and source) are fixed and it cannot be deleted; everything else stays
-	 * editable. {@code receivedTime} is in the business time zone.
+	 * editable. {@code receivedTime} is in the business time zone. Only a prospective lead that is not spam counts
+	 * towards targets ({@code counted}).
 	 */
-	public record LeadItem(Long id, String code, LeadRecordType recordType, String name, String displayName,
-			String designation, String company, String email, String phone, String linkedinUrl, String companyWebsite,
-			String companyLinkedinUrl, String country, LeadSourceType sourceType, LeadSource source,
-			SourceFields sourceFields, LeadLink link, DepartmentSummary department, LocalDate leadDate,
+	public record LeadItem(Long id, String code, LeadType leadType, LeadRecordType recordType, String name,
+			String displayName, String designation, String company, String email, String phone, String linkedinUrl,
+			String companyWebsite, String companyLinkedinUrl, String country, String location, String industry,
+			String companySize, String companyLocation, LeadSourceType sourceType, LeadSource source,
+			SourceFields sourceFields, EmailEngagement emailEngagement, boolean counted, LeadLink link, DepartmentSummary department, LocalDate leadDate,
 			LocalTime receivedTime, LeadStatus status, LeadFollowUpStatus followUpStatus, Instant lastContactedAt,
 			UserSummary owner, String notes, String salesUpdate, LeadOrigin provider, String externalId,
 			UserSummary createdBy, boolean countLocked, Integer version, Instant createdAt, Instant updatedAt) {
@@ -65,19 +69,23 @@ public final class LeadDtos {
 			@Size(max = 500, message = "At most 500 characters") String landingPage,
 			@Size(max = 500, message = "At most 500 characters") String postUrl,
 			@Size(max = 2000, message = "At most 2000 characters") String sourceDetails,
-			@Size(max = 200, message = "At most 200 characters") String referredBy) {
+			@Size(max = 200, message = "At most 200 characters") String referredBy,
+			@Size(max = 100, message = "At most 100 characters") String trafficSource) {
 
 		public static final SourceFields NONE = new SourceFields(null, null, null, null, null, null, null, null, null,
-				null);
+				null, null);
 
 	}
 
 	/**
 	 * Create or (with {@code version}) update a lead. An individual needs a name, a company-only lead a company (whose
-	 * personal fields are cleared). At most one of the three links, matching the source.
+	 * personal fields are cleared). At most one of the three links, matching the source. Without a {@code leadType} a
+	 * new lead is prospective and an edited one keeps its type; {@code emailEngagement} is kept for email campaign
+	 * leads only.
 	 */
 	public record SaveLead(
 			Integer version,
+			LeadType leadType,
 			@NotNull(message = "Record type is required") LeadRecordType recordType,
 			@Size(max = 200, message = "At most 200 characters") String name,
 			@Size(max = 200, message = "At most 200 characters") String designation,
@@ -88,8 +96,13 @@ public final class LeadDtos {
 			@Size(max = 500, message = "At most 500 characters") String companyWebsite,
 			@Size(max = 500, message = "At most 500 characters") String companyLinkedinUrl,
 			@Size(max = 100, message = "At most 100 characters") String country,
+			@Size(max = 200, message = "At most 200 characters") String location,
+			@Size(max = 200, message = "At most 200 characters") String industry,
+			@Size(max = 50, message = "At most 50 characters") String companySize,
+			@Size(max = 200, message = "At most 200 characters") String companyLocation,
 			@NotNull(message = "Source is required") LeadSourceType sourceType,
 			@Valid SourceFields sourceFields,
+			EmailEngagement emailEngagement,
 			Long emailCampaignId,
 			Long paidCampaignId,
 			Long contentItemId,

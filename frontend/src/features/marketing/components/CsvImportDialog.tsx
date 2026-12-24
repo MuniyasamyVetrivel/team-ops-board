@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { saveBlob } from '@/lib/api/download';
@@ -24,6 +25,8 @@ import {
   usePreviewImport,
   type ImportDefinition,
   type ImportEndpoint,
+  type ImportOption,
+  type ImportOptionValues,
   type ImportPreview,
   type ImportResult,
   type PreviewRow,
@@ -36,10 +39,15 @@ export const MAX_CSV_BYTES = 2 * 1024 * 1024;
 
 const fileSchema = z.object({
   file: z
-    .custom<FileList>((v) => typeof FileList !== 'undefined' && v instanceof FileList && v.length === 1, 'Choose a CSV file')
-    .refine((files) => /\.csv$/i.test(files[0]?.name ?? ''), 'Upload a .csv file. In Excel use Save As → CSV UTF-8.')
-    .refine((files) => (files[0]?.size ?? 0) <= MAX_CSV_BYTES, 'CSV files can be at most 2 MB'),
+    .custom<FileList>((v) => typeof FileList !== 'undefined' && v instanceof FileList && v.length === 1, 'Choose a CSV or Excel file')
+    .refine((files) => /\.(csv|xlsx)$/i.test(files[0]?.name ?? ''), 'Upload a .csv or .xlsx file. Save an older .xls workbook as Excel Workbook (.xlsx) first.')
+    .refine((files) => (files[0]?.size ?? 0) <= MAX_CSV_BYTES, 'Files can be at most 2 MB'),
 });
+
+/** Each option's default, or empty. */
+function initialOptions(options: ImportOption[]): ImportOptionValues {
+  return Object.fromEntries(options.map((o) => [o.key, o.defaultValue ?? '']));
+}
 
 type FileValues = z.infer<typeof fileSchema>;
 
@@ -66,6 +74,8 @@ export function CsvImportDialog({ definition, open, onOpenChange, endpoint = MAR
 
 function ImportFlow({ definition, endpoint, onClose }: { definition: ImportDefinition; endpoint: ImportEndpoint; onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null);
+  // Chosen on the first step; the commit must send the same ones (they are part of the checksum).
+  const [options, setOptions] = useState<ImportOptionValues>(() => initialOptions(definition.options ?? []));
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
 
@@ -76,6 +86,7 @@ function ImportFlow({ definition, endpoint, onClose }: { definition: ImportDefin
         definition={definition}
         endpoint={endpoint}
         file={file}
+        options={options}
         preview={preview}
         onBack={() => setPreview(null)}
         onImported={(imported) => {
@@ -89,6 +100,8 @@ function ImportFlow({ definition, endpoint, onClose }: { definition: ImportDefin
     <ChooseStep
       definition={definition}
       endpoint={endpoint}
+      options={options}
+      onOptionsChange={setOptions}
       onCancel={onClose}
       onPreviewed={(chosen, validated) => {
         setFile(chosen);
@@ -101,16 +114,22 @@ function ImportFlow({ definition, endpoint, onClose }: { definition: ImportDefin
 function ChooseStep({
   definition,
   endpoint,
+  options,
+  onOptionsChange,
   onCancel,
   onPreviewed,
 }: {
   definition: ImportDefinition;
   endpoint: ImportEndpoint;
+  options: ImportOptionValues;
+  onOptionsChange: (options: ImportOptionValues) => void;
   onCancel: () => void;
   onPreviewed: (file: File, preview: ImportPreview) => void;
 }) {
   const previewImport = usePreviewImport(definition.type, endpoint);
   const [banner, setBanner] = useState<string | null>(null);
+  const [optionErrors, setOptionErrors] = useState<Record<string, string>>({});
+  const declared = definition.options ?? [];
   const {
     register,
     handleSubmit,
@@ -119,9 +138,12 @@ function ChooseStep({
 
   const onSubmit = handleSubmit(async ({ file }) => {
     setBanner(null);
+    const missing = Object.fromEntries(declared.filter((o) => o.required && !options[o.key]?.trim()).map((o) => [o.key, `${o.label} is required`]));
+    setOptionErrors(missing);
+    if (Object.keys(missing).length > 0) return;
     const chosen = file[0]!;
     try {
-      onPreviewed(chosen, await previewImport.mutateAsync(chosen));
+      onPreviewed(chosen, await previewImport.mutateAsync({ file: chosen, options }));
     } catch (error) {
       setBanner(errorMessage(error));
     }
@@ -135,6 +157,22 @@ function ChooseStep({
       </DialogHeader>
       <DialogBody className="space-y-5">
         <FormBanner message={banner} />
+        {declared.length > 0 && (
+          <div className="grid gap-4 rounded-lg border bg-muted/30 p-4 sm:grid-cols-2 [&>*]:min-w-0">
+            {declared.map((option) => (
+              <OptionField
+                key={option.key}
+                option={option}
+                value={options[option.key] ?? ''}
+                error={optionErrors[option.key]}
+                onChange={(value) => onOptionsChange({ ...options, [option.key]: value })}
+              />
+            ))}
+          </div>
+        )}
+        <FormField id="csv-file" label="File" required hint={`CSV (UTF-8) or Excel workbook (.xlsx) with a header row, up to ${formatCount(definition.maxRows)} rows and 2 MB. Every sheet with these columns is read.`} error={errors.file?.message}>
+          <Input id="csv-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-invalid={errors.file ? true : undefined} aria-describedby="csv-file-message" {...register('file')} />
+        </FormField>
         <div>
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium">Columns</h3>
@@ -162,6 +200,7 @@ function ChooseStep({
                           Required
                         </Badge>
                       )}
+                      {column.aliases && column.aliases.length > 0 && <span className="mt-0.5 block font-sans text-muted-foreground">or {column.aliases.join(', ')}</span>}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{column.description}</TableCell>
                     <TableCell className="font-mono text-xs">{column.example ?? '—'}</TableCell>
@@ -171,9 +210,6 @@ function ChooseStep({
             </Table>
           </div>
         </div>
-        <FormField id="csv-file" label="CSV file" required hint={`UTF-8 CSV with a header row, up to ${formatCount(definition.maxRows)} rows and 2 MB`} error={errors.file?.message}>
-          <Input id="csv-file" type="file" accept=".csv,text/csv" aria-invalid={errors.file ? true : undefined} aria-describedby="csv-file-message" {...register('file')} />
-        </FormField>
       </DialogBody>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
@@ -188,10 +224,33 @@ function ChooseStep({
   );
 }
 
+/** One import option: a dropdown, a date or a text box. */
+function OptionField({ option, value, error, onChange }: { option: ImportOption; value: string; error?: string; onChange: (value: string) => void }) {
+  const id = `import-option-${option.key}`;
+  const common = { id, 'aria-invalid': error ? true : undefined, 'aria-describedby': `${id}-message` };
+  return (
+    <FormField id={id} label={option.label} required={option.required} hint={option.description || undefined} error={error}>
+      {option.kind === 'CHOICE' ? (
+        <Select {...common} className="min-w-0 sm:min-w-0 [&>select]:w-full sm:[&>select]:w-full [&>select]:truncate" value={value} onChange={(e) => onChange(e.target.value)}>
+          {!option.required && <option value="">None</option>}
+          {option.choices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </Select>
+      ) : (
+        <Input {...common} type={option.kind === 'DATE' ? 'date' : 'text'} maxLength={200} value={value} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </FormField>
+  );
+}
+
 function PreviewStep({
   definition,
   endpoint,
   file,
+  options,
   preview,
   onBack,
   onImported,
@@ -199,6 +258,7 @@ function PreviewStep({
   definition: ImportDefinition;
   endpoint: ImportEndpoint;
   file: File;
+  options: ImportOptionValues;
   preview: ImportPreview;
   onBack: () => void;
   onImported: (result: ImportResult) => void;
@@ -212,7 +272,7 @@ function PreviewStep({
   async function runImport() {
     setBanner(null);
     try {
-      onImported(await commit.mutateAsync({ file, checksum: preview.checksum, skipInvalid }));
+      onImported(await commit.mutateAsync({ file, checksum: preview.checksum, skipInvalid, options }));
     } catch (error) {
       setBanner(errorMessage(error));
     }
@@ -231,6 +291,15 @@ function PreviewStep({
           <Summary icon={CircleCheck} label="Valid rows" value={preview.validCount} tone="text-status-success" />
           <Summary icon={CircleAlert} label="Invalid rows" value={preview.invalidCount} tone={hasInvalid ? 'text-status-danger' : undefined} />
         </div>
+        {(preview.sheets?.length ?? 0) > 0 && (
+          <p className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            <FileSpreadsheet className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              Read {preview.sheets!.length === 1 ? 'sheet' : 'sheets'}: {preview.sheets!.join(', ')}
+              {(preview.ignoredSheets?.length ?? 0) > 0 && `. Skipped (none of the columns): ${preview.ignoredSheets!.join(', ')}`}
+            </span>
+          </p>
+        )}
         {preview.unknownColumns.length > 0 && (
           <p className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-warning" aria-hidden />
@@ -306,8 +375,15 @@ function RowsTable({ columns, rows, total, showErrors, empty }: { columns: strin
             {rows.map((row) => {
               const invalidColumns = new Set(row.errors.map((error) => error.column));
               return (
-                <TableRow key={row.line}>
-                  <TableCell className="text-muted-foreground tabular-nums">{row.line}</TableCell>
+                <TableRow key={`${row.sheet ?? ''}:${row.line}`}>
+                  <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">
+                    {row.sheet && (
+                      <span className="block max-w-32 truncate text-xs" title={row.sheet}>
+                        {row.sheet}
+                      </span>
+                    )}
+                    {row.line}
+                  </TableCell>
                   {showErrors && (
                     <TableCell className="min-w-56">
                       <ul className="space-y-0.5 text-xs text-status-danger">

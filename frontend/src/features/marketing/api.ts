@@ -49,6 +49,22 @@ export interface CsvColumn {
   required: boolean;
   description: string;
   example: string | null;
+  /** Other header names accepted for the column (e.g. "Work Email"). */
+  aliases?: string[];
+}
+
+/**
+ * Mirrors ImportDtos.ImportOption: a choice made once for the whole file, sent as `option.<key>`. `choices` lists the
+ * values of a CHOICE option; `defaultValue` applies when nothing is chosen.
+ */
+export interface ImportOption {
+  key: string;
+  label: string;
+  kind: 'TEXT' | 'DATE' | 'CHOICE';
+  required: boolean;
+  description: string;
+  defaultValue: string | null;
+  choices: { value: string; label: string }[];
 }
 
 /** Mirrors ImportDtos.ImportDefinition. */
@@ -58,6 +74,8 @@ export interface ImportDefinition {
   description: string;
   columns: CsvColumn[];
   maxRows: number;
+  /** Absent from older servers' responses. */
+  options?: ImportOption[];
 }
 
 export interface CellError {
@@ -70,6 +88,8 @@ export interface PreviewRow {
   line: number;
   values: Record<string, string>;
   errors: CellError[];
+  /** The sheet of a workbook with several sheets. */
+  sheet?: string | null;
 }
 
 /** Mirrors ImportDtos.ImportPreview. Nothing has been saved yet. */
@@ -84,6 +104,9 @@ export interface ImportPreview {
   invalidCount: number;
   validRows: PreviewRow[];
   invalidRows: PreviewRow[];
+  /** The workbook sheets read, and those with none of the import's columns. Empty for a CSV. */
+  sheets?: string[];
+  ignoredSheets?: string[];
 }
 
 /** Mirrors ImportDtos.ResultFile: returned once with the commit (e.g. temporary passwords) and never stored. */
@@ -149,15 +172,22 @@ export const MARKETING_IMPORTS: ImportEndpoint = {
   invalidate: [marketingKeys.all, ['celebrations'], ['calendar']],
 };
 
-function fileForm(file: File): FormData {
+/** The import's chosen options, by key. */
+export type ImportOptionValues = Record<string, string>;
+
+function fileForm(file: File, options: ImportOptionValues = {}): FormData {
   const form = new FormData();
   form.append('file', file);
+  Object.entries(options).forEach(([key, value]) => {
+    if (value) form.append(`option.${key}`, value);
+  });
   return form;
 }
 
 export function usePreviewImport(type: string, endpoint: ImportEndpoint = MARKETING_IMPORTS) {
   return useMutation({
-    mutationFn: async (file: File) => (await api.post<ImportPreview>(`${endpoint.path(type)}/preview`, fileForm(file))).data,
+    mutationFn: async ({ file, options }: { file: File; options?: ImportOptionValues }) =>
+      (await api.post<ImportPreview>(`${endpoint.path(type)}/preview`, fileForm(file, options))).data,
   });
 }
 
@@ -165,9 +195,9 @@ export function usePreviewImport(type: string, endpoint: ImportEndpoint = MARKET
 export function useCommitImport(type: string, endpoint: ImportEndpoint = MARKETING_IMPORTS) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ file, checksum, skipInvalid }: { file: File; checksum: string; skipInvalid: boolean }) =>
+    mutationFn: async ({ file, checksum, skipInvalid, options }: { file: File; checksum: string; skipInvalid: boolean; options?: ImportOptionValues }) =>
       (
-        await api.post<ImportResult>(`${endpoint.path(type)}/commit`, fileForm(file), {
+        await api.post<ImportResult>(`${endpoint.path(type)}/commit`, fileForm(file, options), {
           params: { checksum, skipInvalid },
         })
       ).data,

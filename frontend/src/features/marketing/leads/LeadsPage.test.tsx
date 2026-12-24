@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InternalAxiosRequestConfig } from 'axios';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api/client';
 import { makeUser, webEmployee } from '@/test/fixtures';
@@ -92,12 +92,13 @@ const trend: LeadMonthCounts[] = [
   { period: context.currentPeriod, total: 200, bySource: Object.fromEntries(SOURCES.map((s) => [s, OCTOBER[s] ?? 0])) as Record<LeadSource, number> },
 ];
 
-const noFields = { campaignName: null, eventName: null, webinarName: null, contentDownloaded: null, pagesVisited: null, formName: null, landingPage: null, postUrl: null, sourceDetails: null, referredBy: null };
+const noFields = { campaignName: null, eventName: null, webinarName: null, contentDownloaded: null, pagesVisited: null, formName: null, landingPage: null, postUrl: null, sourceDetails: null, referredBy: null, trafficSource: null };
 
 function lead(overrides: Partial<Lead>): Lead {
   return {
     id: 1,
     code: 'LEAD-000101',
+    leadType: 'PROSPECTIVE',
     recordType: 'INDIVIDUAL',
     name: 'Anita Rao',
     displayName: overrides.name ?? 'Anita Rao',
@@ -109,9 +110,15 @@ function lead(overrides: Partial<Lead>): Lead {
     companyWebsite: null,
     companyLinkedinUrl: null,
     country: 'Australia',
+    location: null,
+    industry: null,
+    companySize: null,
+    companyLocation: null,
     sourceType: 'EMAIL_CAMPAIGN',
     source: 'EMAIL',
     sourceFields: { ...noFields, campaignName: 'October outreach' },
+    emailEngagement: null,
+    counted: true,
     link: { kind: 'EMAIL_CAMPAIGN', id: 3, name: 'SAP Testing Services Outreach', date: '2026-10-02' },
     department: dm,
     leadDate: '2026-10-06',
@@ -242,6 +249,89 @@ describe('LeadsPage', () => {
     expect(requests.at(-1)?.params).not.toHaveProperty('month');
   });
 
+  it('shows prospective leads first and switches lead type with the tabs', async () => {
+    const user = userEvent.setup();
+    const requests: InternalAxiosRequestConfig[] = [];
+    const job = lead({ id: 3, code: 'LEAD-000150', name: 'Ravi Kumar', leadType: 'JOB_ENQUIRY', counted: false, emailEngagement: 'CLICKED' });
+    mockApi(routes({ 'GET /marketing/leads': (config) => (requests.push(config), page([job])) }));
+    renderPage(<LeadsPage />, viewer);
+
+    await screen.findByRole('button', { name: 'Ravi Kumar' });
+    expect(screen.getByRole('tab', { name: 'Prospective' })).toHaveAttribute('aria-selected', 'true');
+    expect(requests.at(-1)?.params).toMatchObject({ leadType: ['PROSPECTIVE'] });
+
+    await user.click(screen.getByRole('tab', { name: 'Job enquiry' }));
+    expect(requests.at(-1)?.params).toMatchObject({ leadType: ['JOB_ENQUIRY'] });
+    expect(screen.getByText('Only prospective leads count towards targets, the summary and the trend.')).toBeInTheDocument();
+    const row = screen.getByRole('button', { name: 'Ravi Kumar' }).closest('tr')!;
+    expect(row).toHaveTextContent('Job enquiry');
+    expect(row).toHaveTextContent('Opened and clicked');
+
+    await user.click(screen.getByRole('tab', { name: 'All types' }));
+    expect(requests.at(-1)?.params).not.toHaveProperty('leadType');
+    await user.selectOptions(screen.getByLabelText('Record type'), 'COMPANY');
+    await user.selectOptions(screen.getByLabelText('Email engagement'), 'OPENED');
+    expect(requests.at(-1)?.params).toMatchObject({ recordType: ['COMPANY'], engagement: ['OPENED'] });
+  });
+
+  it('downloads a report of the lead types and dates chosen', async () => {
+    const user = userEvent.setup();
+    const exports: InternalAxiosRequestConfig[] = [];
+    mockApi(
+      routes({
+        'GET /marketing/leads/export?leadType=PROMOTIONAL_ENQUIRY&leadType=JOB_ENQUIRY&from=2026-09-01&to=2026-09-30': (config) => (exports.push(config), new Blob(['csv'])),
+      }),
+    );
+    URL.createObjectURL = vi.fn(() => 'blob:leads');
+    URL.revokeObjectURL = vi.fn();
+    const names: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
+    renderPage(<LeadsPage />, viewer);
+
+    await screen.findByRole('button', { name: 'Anita Rao' });
+    await user.click(screen.getByRole('tab', { name: 'Job enquiry' }));
+    await user.click(screen.getByRole('button', { name: 'Download report' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Download leads' });
+    // The list's tab is ticked to start with.
+    expect(within(dialog).getByLabelText('Job enquiry')).toBeChecked();
+    expect(within(dialog).getByLabelText('Prospective lead')).not.toBeChecked();
+    await user.click(within(dialog).getByLabelText('Promotional enquiry'));
+    await user.click(within(dialog).getByLabelText('Date range'));
+    await user.type(within(dialog).getByLabelText('From'), '2026-09-30');
+    await user.type(within(dialog).getByLabelText('To'), '2026-09-01');
+    await user.click(within(dialog).getByRole('button', { name: 'Download CSV' }));
+    expect(await within(dialog).findByText('The end date must be on or after the start date')).toBeInTheDocument();
+    expect(exports).toHaveLength(0);
+
+    await user.clear(within(dialog).getByLabelText('From'));
+    await user.type(within(dialog).getByLabelText('From'), '2026-09-01');
+    await user.clear(within(dialog).getByLabelText('To'));
+    await user.type(within(dialog).getByLabelText('To'), '2026-09-30');
+    await user.click(within(dialog).getByRole('button', { name: 'Download CSV' }));
+    await vi.waitFor(() => expect(exports).toHaveLength(1));
+    expect(names).toEqual(['leads-from-2026-09-01-to-2026-09-30.csv']);
+    click.mockRestore();
+  });
+
+  it('offers the email report, RB2B and lead file uploads to editors', async () => {
+    const user = userEvent.setup();
+    const definition = (type: string, label: string) => ({ type, label, description: '', columns: [{ name: 'company_name', required: false, description: '', example: null }], maxRows: 5000, options: [] });
+    mockApi(
+      routes({
+        'GET /marketing/imports': () => [definition('marketing-leads', 'Leads'), definition('keywords', 'Keywords'), definition('rb2b-leads', 'RB2B visitors'), definition('email-campaign-leads', 'Email campaign report')],
+      }),
+    );
+    renderPage(<LeadsPage />, editor);
+
+    await user.click(await screen.findByRole('button', { name: 'Bulk upload' }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((i) => i.querySelector('.font-medium')?.textContent)).toEqual(['Email campaign report', 'RB2B visitors', 'Leads']);
+    await user.click(items[1]!);
+    expect(await screen.findByRole('dialog', { name: /rb2b visitors/i })).toBeInTheDocument();
+  });
+
   it('changes a lead’s status on its own, with the version', async () => {
     const user = userEvent.setup();
     const puts: InternalAxiosRequestConfig[] = [];
@@ -318,6 +408,7 @@ describe('LeadsPage', () => {
     await user.type(within(dialog).getByLabelText(/S-Team update/), 'Demo booked');
     await user.click(within(dialog).getByRole('button', { name: 'Save lead' }));
     expect(body(posts[0]!)).toEqual({
+      leadType: 'PROSPECTIVE',
       recordType: 'INDIVIDUAL',
       name: 'Anita Rao',
       designation: 'Head of QA',
@@ -328,8 +419,13 @@ describe('LeadsPage', () => {
       companyWebsite: null,
       companyLinkedinUrl: null,
       country: 'Australia',
+      location: null,
+      industry: null,
+      companySize: null,
+      companyLocation: null,
       sourceType: 'EMAIL_CAMPAIGN',
       sourceFields: { ...noFields, campaignName: 'October outreach' },
+      emailEngagement: null,
       emailCampaignId: 3,
       paidCampaignId: null,
       contentItemId: null,
@@ -362,13 +458,20 @@ describe('LeadsPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save lead' }));
     expect(await within(dialog).findByText('Company name is required')).toBeInTheDocument();
 
+    await user.click(within(dialog).getByRole('radio', { name: /Promotional enquiry/ }));
     await user.type(within(dialog).getByLabelText(/Company name/), 'Globex Pty Ltd');
     await user.type(within(dialog).getByLabelText('Company website'), 'https://globex.example');
+    await user.type(within(dialog).getByLabelText('Industry'), 'Software');
+    await user.type(within(dialog).getByLabelText('Employees count'), '51-200');
     await user.selectOptions(within(dialog).getByLabelText(/Lead source/), 'REFERRAL');
     await user.type(within(dialog).getByLabelText('Referred by'), 'Rakesh');
     await user.click(within(dialog).getByRole('button', { name: 'Save lead' }));
     expect(body(posts[0]!)).toMatchObject({
+      leadType: 'PROMOTIONAL_ENQUIRY',
       recordType: 'COMPANY',
+      industry: 'Software',
+      companySize: '51-200',
+      emailEngagement: null,
       name: null,
       email: null,
       company: 'Globex Pty Ltd',

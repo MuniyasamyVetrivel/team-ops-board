@@ -1,6 +1,7 @@
 package com.teamops.common.csv;
 
 import java.util.List;
+import java.util.Map;
 
 import com.teamops.common.security.AuthenticatedUser;
 
@@ -47,6 +48,37 @@ public interface CsvImporter<T> {
 
 	/** Starts a parse for one file, e.g. to load lookups once. Preview and commit each open their own session. */
 	ImportSession<T> open(AuthenticatedUser actor);
+
+	/**
+	 * Choices made once for the whole file, offered to this actor; none by default. {@link CsvImportService} checks the
+	 * values (required, a date, one of the choices) and fills in defaults before {@link #open(AuthenticatedUser,
+	 * ImportOptions)}.
+	 */
+	default List<ImportDtos.ImportOption> options(AuthenticatedUser actor) {
+		return List.of();
+	}
+
+	/** Like {@link #open(AuthenticatedUser)}, with the file's checked options. */
+	default ImportSession<T> open(AuthenticatedUser actor, ImportOptions options) {
+		return open(actor);
+	}
+
+	/** The checked options of one upload: every declared option, with its default when none was sent. */
+	record ImportOptions(Map<String, String> values) {
+
+		public static final ImportOptions NONE = new ImportOptions(Map.of());
+
+		public ImportOptions {
+			values = Map.copyOf(values);
+		}
+
+		/** The value, or null when blank. */
+		public String get(String key) {
+			String value = values.get(key);
+			return value == null || value.isBlank() ? null : value.strip();
+		}
+
+	}
 
 	interface ImportSession<T> {
 

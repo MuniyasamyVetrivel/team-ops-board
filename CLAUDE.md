@@ -100,6 +100,7 @@ Internal Work & Performance Management System. Full requirements are in `docs/PR
 - File uploads must validate type, size and filename, and go through `FileStorageService`. Local storage for now.
 - "Today" always comes from `BusinessCalendar` (`APP_TIME_ZONE`, default Asia/Kolkata). Never use the server clock or the browser for due-today or overdue. The server sends `dueState`; the UI only renders it, and parses dates with `parseLocalDate`.
 - CSV imports: implement `CsvImporter` (columns, permission, `ImportSession.parse` with `RowReader`, `key`, `commit`) and register it as a bean. `CsvImportService` handles upload checks, preview, duplicates and the checksum-bound commit. Don't write another import flow. On the frontend, reuse `CsvImportDialog`.
+  - Every import also reads `.xlsx` (`XlsxReader`, no POI: every sheet with the import's columns). Columns may accept other header names (`CsvColumn.alias`). Choices made once per file are `CsvImporter.options` (sent as `option.<key>`, part of the checksum) read in `open(actor, ImportOptions)`.
 - Marketing figures: use `MarketingMath`, `RankingStatus`, `RankingChange`, `TargetProgress` and `MarketingPeriod` (in `com.teamops.marketing.common`). Marketing pages read the filters with `useMarketingFilters()` and render with `MarketingKpiCard`, `RankingBadge`, `RankingChangeIndicator` and `TargetProgress`.
 - Human-readable codes come from `CodeGenerator.next(...)`, which must run inside the caller's transaction.
 - Reports: build a `ReportDocument` and return `ReportExporters.download(document, format)`. CSV is the only exporter for now; a PDF exporter just implements `ReportExporter`. Count tasks with `TaskWorkScope` (the dashboard rule), not a new scope query.
@@ -217,10 +218,12 @@ Internal Work & Performance Management System. Full requirements are in `docs/PR
   - CPL = spend ÷ leads.
   - Conversion rate = conversions ÷ leads × 100.
   - Remaining budget = budget − spent.
-- **Leads** (docs/leads-feature, V44):
+- **Leads** (docs/leads-feature, V44, V46):
+  - A lead has a lead type (`LeadType`): PROSPECTIVE (default), PROMOTIONAL_ENQUIRY or JOB_ENQUIRY. Only prospective leads count (targets, dashboard, reports, summary, trend, content leads): use `MarketingLead.counted()` and `LeadQuery.PROSPECTIVE`/`COUNTED`. Only counted leads are month-locked.
   - A lead is an INDIVIDUAL (full name required) or a COMPANY-only record (company required; personal fields cleared).
   - Its detailed source (`LeadSourceType`) asks for its own fields (`sourceFields`; the rest are cleared on save) and rolls up into a channel (`LeadSource`: targets, dashboard, reports, summary). The channel is never stored; count with `LeadQuery`, filter channels with `LeadSourceType.of(...)`.
-  - SPAM is kept but counts nowhere except the per-status figures (`LeadStatus.counted()`, `LeadQuery.COUNTED`); crossing spam needs an open month.
+  - SPAM is kept but counts nowhere except the per-status figures (`LeadStatus.counted()`, `LeadQuery.COUNTED`); crossing spam (or into or out of Prospective) needs an open month.
+  - Bulk uploads: `email-campaign-leads` (email report, engagement kept), `rb2b-leads` (RB2B company and personal sheets; source TRACKING_TOOL, RB2B's source in `trafficSource`) and `marketing-leads`, sharing `LeadImports` (checks, duplicates, commit) and `ReportDates` (Excel serials, US dates with a zone).
   - The follow-up status is chosen by the team, not computed.
   - The frontend mirrors the sources in `features/marketing/leads/lead-sources.ts`.
 - **Backlinks**: track target, submitted, approved, live and remaining separately for each month. Each stage counts in the month of its own date; remaining = max(target − submitted, 0) (brief §46: 50 − 35 = 15), while the Backlinks target's achievement counts live links. Stage rules live in `BacklinkRules`.

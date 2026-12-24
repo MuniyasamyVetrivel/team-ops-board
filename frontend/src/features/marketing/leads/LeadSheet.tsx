@@ -1,4 +1,4 @@
-import { Briefcase, Building, CalendarDays, Globe, Link as LinkIcon, Lock, Mail, MapPin, Pencil, Phone } from 'lucide-react';
+import { Briefcase, Building, CalendarDays, Factory, Globe, Link as LinkIcon, Lock, Mail, MapPin, Pencil, Phone, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -15,8 +15,8 @@ import { errorMessage } from '@/lib/api/errors';
 import { LEAD_SOURCE_LABELS } from '../targets/target-meta';
 import { LEAD_STATUSES, useChangeLeadStatus, useLead, type Lead, type LeadStatus } from './api';
 import { LeadFormDialog } from './LeadFormDialog';
-import { FollowUpBadge, LeadStatusBadge } from './LeadBadges';
-import { LEAD_ORIGIN_LABELS, LEAD_RECORD_TYPE_LABELS, LEAD_STATUS_LABELS, LINK_KIND_LABELS } from './lead-meta';
+import { FollowUpBadge, LeadStatusBadge, LeadTypeBadge } from './LeadBadges';
+import { EMAIL_ENGAGEMENT_LABELS, LEAD_ORIGIN_LABELS, LEAD_RECORD_TYPE_LABELS, LEAD_TYPE_HINTS, LEAD_STATUS_LABELS, LINK_KIND_LABELS } from './lead-meta';
 import { LEAD_SOURCE_TYPES, SOURCE_FIELD_META, sourceLabel } from './lead-sources';
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -77,6 +77,7 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
       <DialogHeader className="pr-12">
         <div className="flex flex-wrap items-center gap-2">
           <DialogTitle>{l.displayName}</DialogTitle>
+          <LeadTypeBadge type={l.leadType} />
           <LeadStatusBadge status={l.status} />
           <FollowUpBadge status={l.followUpStatus} />
         </div>
@@ -140,6 +141,26 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
               <ContactLine icon={LinkIcon} label="Company LinkedIn page">
                 <ExternalLink value={l.companyLinkedinUrl} />
               </ContactLine>
+              {l.industry && (
+                <ContactLine icon={Factory} label="Industry">
+                  {l.industry}
+                </ContactLine>
+              )}
+              {l.companySize && (
+                <ContactLine icon={Users} label="Employees count">
+                  {l.companySize} employees
+                </ContactLine>
+              )}
+              {l.companyLocation && (
+                <ContactLine icon={Building} label="Company location">
+                  {l.companyLocation}
+                </ContactLine>
+              )}
+              {l.location && (
+                <ContactLine icon={MapPin} label={l.recordType === 'INDIVIDUAL' ? 'Contact location' : 'Visitor location'}>
+                  {l.location}
+                </ContactLine>
+              )}
               <ContactLine icon={MapPin} label="Country">
                 {l.country}
               </ContactLine>
@@ -166,8 +187,9 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
               </Detail>
               <Detail label="Source">
                 {sourceLabel(l.sourceType)}
-                <span className="block text-xs text-muted-foreground">Counts as {LEAD_SOURCE_LABELS[l.source]}</span>
+                <span className="block text-xs text-muted-foreground">{l.counted ? `Counts as ${LEAD_SOURCE_LABELS[l.source]}` : l.leadType !== 'PROSPECTIVE' ? LEAD_TYPE_HINTS[l.leadType] : 'Spam: counts nowhere'}</span>
               </Detail>
+              {l.emailEngagement && <Detail label="Email engagement">{EMAIL_ENGAGEMENT_LABELS[l.emailEngagement]}</Detail>}
               {LEAD_SOURCE_TYPES[l.sourceType].fields.map((key) => (
                 <Detail key={key} label={SOURCE_FIELD_META[key].label}>
                   {l.sourceFields[key] ? (

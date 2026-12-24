@@ -30,9 +30,9 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * A marketing lead (brief section 43, docs/leads-feature): a person or a company-only record. It counts in the month of
- * its lead date towards the Website Leads target and its channel's target (unless it is spam), and may name the email
- * campaign, paid campaign or content item that brought it in.
+ * A marketing lead (brief section 43, docs/leads-feature): a person or a company-only record. A prospective lead counts
+ * in the month of its lead date towards the Website Leads target and its channel's target (unless it is spam;
+ * {@link #counted()}), and may name the email campaign, paid campaign or content item that brought it in.
  */
 @Getter
 @Setter
@@ -43,6 +43,11 @@ public class MarketingLead extends SoftDeletableEntity {
 
 	@Column(name = "code", nullable = false, length = 20, updatable = false)
 	private String code;
+
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(name = "lead_type", nullable = false, length = 32)
+	private LeadType leadType = LeadType.PROSPECTIVE;
 
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
@@ -76,6 +81,20 @@ public class MarketingLead extends SoftDeletableEntity {
 
 	@Column(name = "country", length = 100)
 	private String country;
+
+	/** Where the contact or visitor is, e.g. "Chennai, TN" (free text, as reports give it). */
+	@Column(name = "location", length = 200)
+	private String location;
+
+	@Column(name = "industry", length = 200)
+	private String industry;
+
+	/** Employees count, as reports give it ("51-200", "5001"). */
+	@Column(name = "company_size", length = 50)
+	private String companySize;
+
+	@Column(name = "company_location", length = 200)
+	private String companyLocation;
 
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
@@ -111,6 +130,15 @@ public class MarketingLead extends SoftDeletableEntity {
 
 	@Column(name = "referred_by", length = 200)
 	private String referredBy;
+
+	@Column(name = "traffic_source", length = 100)
+	private String trafficSource;
+
+	/** Email campaign leads only. */
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(name = "email_engagement", length = 16)
+	private EmailEngagement emailEngagement;
 
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "email_campaign_id")
@@ -180,6 +208,11 @@ public class MarketingLead extends SoftDeletableEntity {
 
 	public LeadSource channel() {
 		return sourceType.channel();
+	}
+
+	/** Whether the lead counts towards targets and lead figures: a prospective lead that is not spam. */
+	public boolean counted() {
+		return leadType.counted() && status.counted();
 	}
 
 	/** The contact's name, or the company for a company-only lead. */

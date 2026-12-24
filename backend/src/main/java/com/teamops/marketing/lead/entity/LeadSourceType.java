@@ -9,6 +9,7 @@ import static com.teamops.marketing.lead.entity.LeadSourceField.PAGES_VISITED;
 import static com.teamops.marketing.lead.entity.LeadSourceField.POST_URL;
 import static com.teamops.marketing.lead.entity.LeadSourceField.REFERRED_BY;
 import static com.teamops.marketing.lead.entity.LeadSourceField.SOURCE_DETAILS;
+import static com.teamops.marketing.lead.entity.LeadSourceField.TRAFFIC_SOURCE;
 import static com.teamops.marketing.lead.entity.LeadSourceField.WEBINAR_NAME;
 
 import java.util.Arrays;
@@ -21,10 +22,12 @@ import com.teamops.marketing.common.LeadSource;
  * Where exactly a lead came from (docs/leads-feature). Each type counts towards one channel ({@link LeadSource}),
  * which drives the per-source targets, the dashboard and the reports, and asks for its own extra fields. The channel is
  * fixed by the type and never stored. PAID_CAMPAIGN and BLOG are kept for leads recorded before the detailed sources.
+ * Beyond the diagrams, an email campaign lead can keep the pages its contact clicked through to, and a tracked visitor
+ * its traffic source (the email and RB2B reports carry both).
  */
 public enum LeadSourceType {
 
-	EMAIL_CAMPAIGN(LeadSource.EMAIL, CAMPAIGN_NAME),
+	EMAIL_CAMPAIGN(LeadSource.EMAIL, CAMPAIGN_NAME, PAGES_VISITED),
 	LINKEDIN_CAMPAIGN(LeadSource.LINKEDIN, CAMPAIGN_NAME),
 	BOOTH_VISITOR(LeadSource.OTHER, EVENT_NAME),
 	EVENT_REGISTRATION(LeadSource.OTHER, EVENT_NAME),
@@ -32,8 +35,8 @@ public enum LeadSourceType {
 	WEBINAR_ATTENDEE(LeadSource.OTHER, WEBINAR_NAME),
 	WEBSITE_CONTENT_DOWNLOAD(LeadSource.WEBSITE, CONTENT_DOWNLOADED, PAGES_VISITED),
 	WEBSITE_FORM_SUBMISSION(LeadSource.WEBSITE, FORM_NAME, PAGES_VISITED),
-	TRACKING_TOOL(LeadSource.WEBSITE, LANDING_PAGE, PAGES_VISITED),
-	WEBSITE_VISITOR(LeadSource.WEBSITE, LANDING_PAGE, PAGES_VISITED),
+	TRACKING_TOOL(LeadSource.WEBSITE, LANDING_PAGE, PAGES_VISITED, TRAFFIC_SOURCE),
+	WEBSITE_VISITOR(LeadSource.WEBSITE, LANDING_PAGE, PAGES_VISITED, TRAFFIC_SOURCE),
 	GOOGLE_ORGANIC_SEARCH(LeadSource.ORGANIC, LANDING_PAGE, PAGES_VISITED),
 	DIRECT(LeadSource.WEBSITE, LANDING_PAGE, PAGES_VISITED),
 	LINKEDIN_LIKE(LeadSource.LINKEDIN, POST_URL),

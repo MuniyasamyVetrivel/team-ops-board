@@ -137,6 +137,26 @@ class CsvImportServiceTest {
 	}
 
 	@Test
+	void anExcelWorkbookIsCheckedAndImportedLikeACsv() {
+		Map<String, List<List<Object>>> sheets = new java.util.LinkedHashMap<>();
+		sheets.put("Keywords", List.of(List.of("Keyword", "Volume"), List.of("sap testing", TestWorkbooks.number("880")),
+				List.of("SAP Testing", TestWorkbooks.number("100"))));
+		sheets.put("More", List.of(List.of("keyword"), List.of("selenium")));
+		MockMultipartFile workbook = new MockMultipartFile("file", "keywords.xlsx", "application/octet-stream",
+				TestWorkbooks.of(sheets));
+
+		ImportPreview preview = service.preview(MARKETING, "keywords", workbook, EDITOR);
+
+		assertThat(preview.sheets()).containsExactly("Keywords", "More");
+		assertThat(preview.validRows()).extracting(ImportDtos.PreviewRow::sheet).containsExactly("Keywords", "More");
+		assertThat(preview.invalidRows().get(0).errors())
+			.containsExactly(new ImportDtos.CellError(null, "Duplicate of sheet 'Keywords' row 2"));
+		assertThat(service.commit(MARKETING, "keywords", workbook, preview.checksum(), true, EDITOR, null).imported())
+			.isEqualTo(2);
+		assertThat(saved).containsExactly(new Keyword("sap testing", 880), new Keyword("selenium", null));
+	}
+
+	@Test
 	void commitRefusesWhileRowsHaveErrorsUnlessTheyAreSkipped() {
 		String checksum = service.preview(MARKETING, "keywords", file(CSV), EDITOR).checksum();
 
@@ -192,11 +212,15 @@ class CsvImportServiceTest {
 	}
 
 	@Test
-	void onlyCsvFilesWithinTheSizeLimitAreRead() {
-		MockMultipartFile excel = new MockMultipartFile("file", "keywords.xlsx", "application/octet-stream",
+	void onlyCsvAndExcelFilesWithinTheSizeLimitAreRead() {
+		MockMultipartFile oldExcel = new MockMultipartFile("file", "keywords.xls", "application/octet-stream",
 				new byte[] { 1, 2, 3 });
-		assertThatThrownBy(() -> service.preview(MARKETING, "keywords", excel, EDITOR)).extracting("code")
+		assertThatThrownBy(() -> service.preview(MARKETING, "keywords", oldExcel, EDITOR)).extracting("code")
 			.isEqualTo("CSV_REQUIRED");
+		MockMultipartFile brokenWorkbook = new MockMultipartFile("file", "keywords.xlsx", "application/octet-stream",
+				new byte[] { 1, 2, 3 });
+		assertThatThrownBy(() -> service.preview(MARKETING, "keywords", brokenWorkbook, EDITOR)).extracting("code")
+			.isEqualTo("XLSX_UNREADABLE");
 		MockMultipartFile huge = new MockMultipartFile("file", "keywords.csv", "text/csv",
 				new byte[(int) CsvImportService.MAX_BYTES + 1]);
 		assertThatThrownBy(() -> service.preview(MARKETING, "keywords", huge, EDITOR)).extracting("code")

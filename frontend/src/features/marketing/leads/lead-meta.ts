@@ -1,5 +1,29 @@
 import type { LeadSource } from '../targets/api';
-import type { LeadFollowUpStatus, LeadOrigin, LeadRecordType, LeadStatus, LinkKind } from './api';
+import type { EmailEngagement, LeadFollowUpStatus, LeadOrigin, LeadRecordType, LeadStatus, LeadType, LinkKind } from './api';
+
+export const LEAD_TYPE_LABELS: Record<LeadType, string> = {
+  PROSPECTIVE: 'Prospective lead',
+  PROMOTIONAL_ENQUIRY: 'Promotional enquiry',
+  JOB_ENQUIRY: 'Job enquiry',
+};
+
+/** Shorter, for tabs and badges. */
+export const LEAD_TYPE_SHORT_LABELS: Record<LeadType, string> = {
+  PROSPECTIVE: 'Prospective',
+  PROMOTIONAL_ENQUIRY: 'Promotional',
+  JOB_ENQUIRY: 'Job enquiry',
+};
+
+export const LEAD_TYPE_HINTS: Record<LeadType, string> = {
+  PROSPECTIVE: 'A possible customer. Counts towards lead targets.',
+  PROMOTIONAL_ENQUIRY: 'Someone offering their own services. Kept, but not counted.',
+  JOB_ENQUIRY: 'Someone asking about a job. Kept, but not counted.',
+};
+
+export const EMAIL_ENGAGEMENT_LABELS: Record<EmailEngagement, string> = {
+  OPENED: 'Opened',
+  CLICKED: 'Opened and clicked',
+};
 
 export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   NEW: 'New',
@@ -31,6 +55,8 @@ export const LEAD_ORIGIN_LABELS: Record<LeadOrigin, string> = {
   CSV: 'CSV import',
   WEBSITE: 'Website form',
   CRM: 'CRM',
+  EMAIL_REPORT: 'Email campaign report upload',
+  RB2B: 'RB2B upload',
 };
 
 export const LINK_KIND_LABELS: Record<LinkKind, string> = {

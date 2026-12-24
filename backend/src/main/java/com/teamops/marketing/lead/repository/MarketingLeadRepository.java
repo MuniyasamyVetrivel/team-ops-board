@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.teamops.marketing.lead.entity.LeadOrigin;
+import com.teamops.marketing.lead.entity.LeadRecordType;
 import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.MarketingLead;
 
@@ -37,6 +38,9 @@ public interface MarketingLeadRepository extends JpaRepository<MarketingLead, Lo
 	boolean existsByProviderAndExternalId(LeadOrigin provider, String externalId);
 
 	boolean existsByEmailIgnoreCaseAndLeadDate(String email, LocalDate leadDate);
+
+	boolean existsByRecordTypeAndCompanyIgnoreCaseAndLeadDate(LeadRecordType recordType, String company,
+			LocalDate leadDate);
 
 	/** The earliest lead date naming this email campaign; null when none. */
 	@Query("select min(l.leadDate) from MarketingLead l where l.emailCampaign.id = :id")

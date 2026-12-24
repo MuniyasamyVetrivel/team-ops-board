@@ -1,6 +1,5 @@
-import { Download, FileUp, Lock, Plus, UserPlus } from 'lucide-react';
+import { ChevronDown, Download, FileUp, Lock, Plus, UserPlus } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
@@ -11,18 +10,19 @@ import { UserCell } from '@/components/common/UserAvatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { hasPermission } from '@/features/auth/permissions';
 import { useAuth } from '@/features/auth/use-auth';
 import { parseLocalDate } from '@/features/tasks/task-meta';
-import { errorMessage } from '@/lib/api/errors';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 import { useIdParam } from '@/lib/use-id-param';
 
-import { useImportDefinitions } from '../api';
+import { useImportDefinitions, useMarketingContext, type ImportDefinition } from '../api';
 import { CsvImportDialog } from '../components/CsvImportDialog';
 import { MarketingFilterBar } from '../components/MarketingFilterBar';
 import type { MarketingFilters } from '../filter-memory';
@@ -30,11 +30,25 @@ import { periodLabel } from '../marketing-format';
 import { LEAD_SOURCES, type LeadSource } from '../targets/api';
 import { LEAD_SOURCE_LABELS } from '../targets/target-meta';
 import { useMarketingFilters } from '../use-marketing-filters';
-import { exportLeads, LEAD_FOLLOW_UP_STATUSES, LEAD_IMPORT_TYPE, LEAD_STATUSES, useLeads, type LeadFollowUpStatus, type LeadQuery, type LeadStatus } from './api';
+import {
+  EMAIL_ENGAGEMENTS,
+  LEAD_FOLLOW_UP_STATUSES,
+  LEAD_STATUSES,
+  LEAD_TYPES,
+  LEAD_UPLOAD_TYPES,
+  useLeads,
+  type EmailEngagement,
+  type LeadFollowUpStatus,
+  type LeadQuery,
+  type LeadRecordType,
+  type LeadStatus,
+  type LeadType,
+} from './api';
+import { LeadDownloadDialog } from './LeadDownloadDialog';
 import { LeadFormDialog } from './LeadFormDialog';
 import { LeadSheet } from './LeadSheet';
-import { FollowUpBadge, LeadStatusBadge } from './LeadBadges';
-import { LEAD_FOLLOW_UP_LABELS, LEAD_STATUS_LABELS } from './lead-meta';
+import { FollowUpBadge, LeadStatusBadge, LeadTypeBadge } from './LeadBadges';
+import { EMAIL_ENGAGEMENT_LABELS, LEAD_FOLLOW_UP_LABELS, LEAD_RECORD_TYPE_LABELS, LEAD_STATUS_LABELS, LEAD_TYPE_SHORT_LABELS } from './lead-meta';
 import { sourceLabel } from './lead-sources';
 import { LeadSummary } from './LeadSummary';
 import { LeadTrendPanel } from './LeadTrendPanel';
@@ -49,6 +63,9 @@ const SORTS = [
   { value: 'updated,desc', label: 'Recently updated' },
 ];
 
+/** The list's lead type tab: one type, or every lead. */
+type TypeTab = 'ALL' | LeadType;
+
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Leads (brief sections 43–44): the month against its targets by source, the trend, and the lead table. */
@@ -56,13 +73,14 @@ export default function LeadsPage() {
   const { user } = useAuth();
   const { filters } = useMarketingFilters();
   const [adding, setAdding] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<ImportDefinition | null>(null);
   const [openId, setOpenId] = useIdParam('lead');
   // Shared with the summary: choosing a source there narrows the table.
   const [source, setSource] = useState('');
   const canEdit = hasPermission(user, 'LEAD_EDIT');
-  // Offered by the server only to users who may run it (LEAD_EDIT).
-  const leadImport = useImportDefinitions().data?.find((d) => d.type === LEAD_IMPORT_TYPE);
+  // Offered by the server only to users who may run them (LEAD_EDIT): email report, RB2B, then the lead CSV.
+  const definitions = useImportDefinitions().data ?? [];
+  const uploads = LEAD_UPLOAD_TYPES.map((type) => definitions.find((d) => d.type === type)).filter((d): d is ImportDefinition => d !== undefined);
 
   function pickSource(picked: LeadSource) {
     setSource(picked);
@@ -77,11 +95,24 @@ export default function LeadsPage() {
         actions={
           canEdit && (
             <div className="flex flex-wrap gap-2">
-              {leadImport && (
-                <Button variant="outline" onClick={() => setImporting(true)}>
-                  <FileUp aria-hidden />
-                  Import leads
-                </Button>
+              {uploads.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline">
+                      <FileUp aria-hidden />
+                      Bulk upload
+                      <ChevronDown aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-80">
+                    {uploads.map((d) => (
+                      <DropdownMenuItem key={d.type} className="flex-col items-start gap-0.5" onSelect={() => setImporting(d)}>
+                        <span className="font-medium">{d.label}</span>
+                        <span className="text-xs text-muted-foreground">{UPLOAD_HINTS[d.type] ?? 'CSV or Excel file'}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
               <Button onClick={() => setAdding(true)}>
                 <Plus aria-hidden />
@@ -103,10 +134,16 @@ export default function LeadsPage() {
         <Skeleton className="h-96 rounded-xl" role="status" aria-label="Loading leads" />
       )}
       <LeadFormDialog open={adding} onOpenChange={setAdding} onCreated={setOpenId} />
-      {leadImport && <CsvImportDialog definition={leadImport} open={importing} onOpenChange={setImporting} />}
+      {importing && <CsvImportDialog definition={importing} open onOpenChange={(open) => !open && setImporting(null)} />}
     </div>
   );
 }
+
+const UPLOAD_HINTS: Record<string, string> = {
+  'email-campaign-leads': 'Contacts who opened or clicked a campaign email (Excel or CSV)',
+  'rb2b-leads': 'Company and personal website visitors from RB2B (Excel or CSV)',
+  'marketing-leads': 'Any leads, in the lead template (Excel or CSV)',
+};
 
 interface LeadListProps {
   filters: MarketingFilters;
@@ -117,17 +154,24 @@ interface LeadListProps {
 }
 
 function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadListProps) {
+  const context = useMarketingContext();
+  const [typeTab, setTypeTab] = useState<TypeTab>('PROSPECTIVE');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [recordType, setRecordType] = useState('');
+  const [engagement, setEngagement] = useState('');
   const [followUp, setFollowUp] = useState('');
   const [allMonths, setAllMonths] = useState(false);
   const [sort, setSort] = useState(SORTS[0]!.value);
   const [page, setPage] = useState(0);
-  const [exporting, setExporting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const debounced = useDebouncedValue(search.trim());
 
   const query: Omit<LeadQuery, 'page' | 'size' | 'sort'> = {
     search: debounced,
+    leadType: typeTab === 'ALL' ? undefined : [typeTab],
+    recordType: recordType ? [recordType as LeadRecordType] : undefined,
+    engagement: engagement ? [engagement as EmailEngagement] : undefined,
     source: source ? [source as LeadSource] : undefined,
     status: status ? [status as LeadStatus] : undefined,
     followUp: followUp ? [followUp as LeadFollowUpStatus] : undefined,
@@ -145,18 +189,8 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
     };
   }
 
-  async function onExport() {
-    setExporting(true);
-    try {
-      await exportLeads(query);
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  const filtered = Boolean(search || source || status || followUp);
+  const filtered = Boolean(search || source || status || followUp || recordType || engagement);
+  const typeName = typeTab === 'ALL' ? 'leads' : `${LEAD_TYPE_SHORT_LABELS[typeTab].toLowerCase()} leads`;
 
   return (
     <Card id="lead-table" className="scroll-mt-4">
@@ -165,11 +199,22 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
           <h2 className="text-card-title font-semibold">Leads</h2>
           <p className="mt-0.5 text-label text-muted-foreground">{allMonths ? 'Every lead' : `Dated in ${month}`}</p>
         </div>
-        <Button variant="outline" size="sm" disabled={exporting || !leads.data?.totalElements} onClick={() => void onExport()}>
+        <Button variant="outline" size="sm" onClick={() => setDownloading(true)}>
           <Download aria-hidden />
-          Export CSV
+          Download report
         </Button>
       </div>
+      <Tabs value={typeTab} onValueChange={(value) => filter(setTypeTab)(value as TypeTab)} className="border-b px-6 pt-3 pb-3">
+        <TabsList aria-label="Lead type">
+          {LEAD_TYPES.map((t) => (
+            <TabsTrigger key={t} value={t}>
+              {LEAD_TYPE_SHORT_LABELS[t]}
+            </TabsTrigger>
+          ))}
+          <TabsTrigger value="ALL">All types</TabsTrigger>
+        </TabsList>
+        {typeTab !== 'PROSPECTIVE' && <p className="mt-2 text-xs text-muted-foreground">Only prospective leads count towards targets, the summary and the trend.</p>}
+      </Tabs>
       <div className="flex flex-col gap-3 border-b px-6 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:*:w-auto! sm:*:min-w-40 sm:[&>*:first-child]:min-w-64 sm:[&>*:first-child]:flex-1">
         <SearchInput placeholder="Search name, company, email, country or code" aria-label="Search leads" value={search} onChange={(e) => filter(setSearch)(e.target.value)} />
         <Select aria-label="Lead source" value={source} onChange={(e) => filter(onSourceChange)(e.target.value)}>
@@ -196,6 +241,22 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
             </option>
           ))}
         </Select>
+        <Select aria-label="Record type" value={recordType} onChange={(e) => filter(setRecordType)(e.target.value)}>
+          <option value="">Individuals and companies</option>
+          {(['INDIVIDUAL', 'COMPANY'] as LeadRecordType[]).map((r) => (
+            <option key={r} value={r}>
+              {LEAD_RECORD_TYPE_LABELS[r]}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Email engagement" value={engagement} onChange={(e) => filter(setEngagement)(e.target.value)}>
+          <option value="">Any engagement</option>
+          {EMAIL_ENGAGEMENTS.map((e) => (
+            <option key={e} value={e}>
+              {EMAIL_ENGAGEMENT_LABELS[e]}
+            </option>
+          ))}
+        </Select>
         <Select aria-label="Sort leads" value={sort} onChange={(e) => filter(setSort)(e.target.value)}>
           {SORTS.map((o) => (
             <option key={o.value} value={o.value}>
@@ -219,8 +280,8 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
       ) : leads.data.content.length === 0 ? (
         <EmptyState
           icon={UserPlus}
-          title={filtered ? 'No leads match these filters' : allMonths ? 'No leads yet' : `No leads dated in ${month}`}
-          description={canEdit ? 'Add leads by hand or import a website form or CRM export.' : undefined}
+          title={filtered ? 'No leads match these filters' : allMonths ? `No ${typeName} yet` : `No ${typeName} dated in ${month}`}
+          description={canEdit ? 'Add leads by hand, or bulk upload an email campaign report, RB2B visitors or a lead file.' : undefined}
         />
       ) : (
         <>
@@ -247,6 +308,11 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
                       <span className="font-mono">{l.code}</span>
                       {l.email && ` · ${l.email}`}
                     </p>
+                    {(typeTab === 'ALL' || l.leadType !== 'PROSPECTIVE') && (
+                      <div className="mt-1">
+                        <LeadTypeBadge type={l.leadType} />
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="max-w-48 truncate text-sm">
                     {l.recordType === 'COMPANY' ? <span className="text-muted-foreground">Company only</span> : (l.company ?? <span className="text-muted-foreground">—</span>)}
@@ -254,6 +320,7 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
                   </TableCell>
                   <TableCell className="max-w-56 text-sm">
                     {sourceLabel(l.sourceType)}
+                    {l.emailEngagement && <p className="text-xs text-muted-foreground">{EMAIL_ENGAGEMENT_LABELS[l.emailEngagement]}</p>}
                     {l.link && (
                       <p className="truncate text-xs text-muted-foreground" title={l.link.name}>
                         {l.link.name}
@@ -286,6 +353,15 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
           <Pagination {...leads.data} onPageChange={setPage} />
         </>
       )}
+      <LeadDownloadDialog
+        open={downloading}
+        onOpenChange={setDownloading}
+        month={filters.month}
+        year={filters.year}
+        ownerId={filters.ownerId ?? undefined}
+        today={context.data?.today}
+        initialTypes={typeTab === 'ALL' ? undefined : [typeTab]}
+      />
     </Card>
   );
 }

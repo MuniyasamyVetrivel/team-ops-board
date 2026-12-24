@@ -94,7 +94,7 @@ export function LeadSummary({ filters, onPickSource }: LeadSummaryProps) {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
             <div>
               <h2 className="text-card-title font-semibold">Leads by source</h2>
-              <p className="mt-0.5 text-label text-muted-foreground">{data.targetsVisible ? 'Each source against its monthly target.' : 'Choose a source to list its leads.'}</p>
+              <p className="mt-0.5 text-label text-muted-foreground">{data.targetsVisible ? 'Prospective leads by source, against each monthly target.' : 'Prospective leads by source. Choose one to list its leads.'}</p>
             </div>
             <Select aria-label="Compare with" className="w-56" value={compare} onChange={(e) => setCompare(e.target.value as Compare)}>
               <option value="previous">Compare with the previous month</option>
@@ -151,7 +151,7 @@ export function LeadSummary({ filters, onPickSource }: LeadSummaryProps) {
           <Card className={cn(loading && 'opacity-60')}>
             <div className="border-b px-6 py-4">
               <h2 className="text-card-title font-semibold">By status</h2>
-              <p className="mt-0.5 text-label text-muted-foreground">Leads dated in {data.period.label}, by their current status</p>
+              <p className="mt-0.5 text-label text-muted-foreground">Prospective leads dated in {data.period.label}, by their current status</p>
             </div>
             <ul className="space-y-3 px-6 py-4" aria-label="Leads by status">
               {data.byStatus.map((s) => (

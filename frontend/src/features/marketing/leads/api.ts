@@ -11,14 +11,22 @@ import type { LeadSourceType, SourceFields } from './lead-sources';
 export type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'LOST' | 'DISQUALIFIED' | 'SPAM';
 export type LeadFollowUpStatus = 'NOT_STARTED' | 'PENDING' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE' | 'NOT_REQUIRED';
 export type LeadRecordType = 'INDIVIDUAL' | 'COMPANY';
-export type LeadOrigin = 'MANUAL' | 'CSV' | 'WEBSITE' | 'CRM';
+/** Mirrors LeadType: only a prospective lead counts towards targets, the dashboard and reports. */
+export type LeadType = 'PROSPECTIVE' | 'PROMOTIONAL_ENQUIRY' | 'JOB_ENQUIRY';
+export type EmailEngagement = 'OPENED' | 'CLICKED';
+export type LeadOrigin = 'MANUAL' | 'CSV' | 'WEBSITE' | 'CRM' | 'EMAIL_REPORT' | 'RB2B';
 export type LinkKind = 'EMAIL_CAMPAIGN' | 'PAID_CAMPAIGN' | 'CONTENT';
 
 export const LEAD_STATUSES: LeadStatus[] = ['NEW', 'CONTACTED', 'QUALIFIED', 'CONVERTED', 'LOST', 'DISQUALIFIED', 'SPAM'];
 export const LEAD_FOLLOW_UP_STATUSES: LeadFollowUpStatus[] = ['NOT_STARTED', 'PENDING', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE', 'NOT_REQUIRED'];
+export const LEAD_TYPES: LeadType[] = ['PROSPECTIVE', 'PROMOTIONAL_ENQUIRY', 'JOB_ENQUIRY'];
+export const EMAIL_ENGAGEMENTS: EmailEngagement[] = ['OPENED', 'CLICKED'];
 
 /** The import type of LeadCsvImporter. */
 export const LEAD_IMPORT_TYPE = 'marketing-leads';
+
+/** The lead uploads, in menu order: EmailCampaignLeadImporter, Rb2bLeadImporter, then LeadCsvImporter. */
+export const LEAD_UPLOAD_TYPES = ['email-campaign-leads', 'rb2b-leads', LEAD_IMPORT_TYPE] as const;
 
 /** Mirrors LeadDtos.LeadLink; `date` is when the campaign was sent or started, or the content published. */
 export interface LeadLink {
@@ -38,11 +46,13 @@ interface DepartmentRef {
  * Mirrors LeadDtos.LeadItem. `source` is the channel `sourceType` counts towards; `displayName` is the contact's name,
  * or the company of a company-only lead. `countLocked`: the lead's month is closed for the viewer, so its date and
  * source (which count towards targets) are fixed and it cannot be deleted. `receivedTime` is business time ("HH:mm" or
- * "HH:mm:ss"); `lastContactedAt` an instant.
+ * "HH:mm:ss"); `lastContactedAt` an instant. `counted`: a prospective lead that is not spam, so it counts towards
+ * targets and lead figures.
  */
 export interface Lead {
   id: number;
   code: string;
+  leadType: LeadType;
   recordType: LeadRecordType;
   name: string | null;
   displayName: string;
@@ -54,9 +64,17 @@ export interface Lead {
   companyWebsite: string | null;
   companyLinkedinUrl: string | null;
   country: string | null;
+  location: string | null;
+  industry: string | null;
+  /** Employees count, as reported ("51-200"). */
+  companySize: string | null;
+  companyLocation: string | null;
   sourceType: LeadSourceType;
   source: LeadSource;
   sourceFields: SourceFields;
+  /** Email campaign leads only. */
+  emailEngagement: EmailEngagement | null;
+  counted: boolean;
   link: LeadLink | null;
   department: DepartmentRef | null;
   leadDate: string;
@@ -132,13 +150,19 @@ export interface LeadMonthCounts {
 
 export interface LeadQuery {
   search?: string;
+  leadType?: LeadType[];
+  recordType?: LeadRecordType[];
   source?: LeadSource[];
   sourceType?: LeadSourceType[];
   status?: LeadStatus[];
   followUp?: LeadFollowUpStatus[];
+  engagement?: EmailEngagement[];
   ownerId?: number;
   month?: number;
   year?: number;
+  /** Inclusive date range (YYYY-MM-DD) by date received. */
+  from?: string;
+  to?: string;
   emailCampaignId?: number;
   paidCampaignId?: number;
   contentItemId?: number;
@@ -168,6 +192,7 @@ export interface LeadTrendQuery {
  */
 export interface SaveLeadInput {
   version?: number;
+  leadType: LeadType;
   recordType: LeadRecordType;
   name: string | null;
   designation: string | null;
@@ -178,8 +203,13 @@ export interface SaveLeadInput {
   companyWebsite: string | null;
   companyLinkedinUrl: string | null;
   country: string | null;
+  location: string | null;
+  industry: string | null;
+  companySize: string | null;
+  companyLocation: string | null;
   sourceType: LeadSourceType;
   sourceFields: SourceFields;
+  emailEngagement: EmailEngagement | null;
   emailCampaignId: number | null;
   paidCampaignId: number | null;
   contentItemId: number | null;
@@ -274,9 +304,18 @@ export function useDeleteLead() {
   return useLeadMutation((id: number) => api.delete(`/marketing/leads/${id}`).then(() => id));
 }
 
-/** Downloads the lead table for the same filters as on screen. */
+/** Downloads the leads matching the filters as CSV (opens in Excel). */
 export function exportLeads(query: Omit<LeadQuery, 'page' | 'size' | 'sort'>): Promise<void> {
   const search = serializeParams(cleanParams(query));
-  const name = query.month ? `marketing-leads-${query.year}-${String(query.month).padStart(2, '0')}.csv` : 'marketing-leads.csv';
-  return downloadFile(`/marketing/leads/export${search ? `?${search}` : ''}`, name);
+  return downloadFile(`/marketing/leads/export${search ? `?${search}` : ''}`, exportFileName(query));
+}
+
+/** Mirrors LeadController.exportName: e.g. leads-job-enquiry-from-2026-09-01-to-2026-09-30.csv. */
+export function exportFileName(query: Omit<LeadQuery, 'page' | 'size' | 'sort'>): string {
+  let name = 'leads';
+  if (query.leadType?.length === 1) name += `-${query.leadType[0]!.toLowerCase().replaceAll('_', '-')}`;
+  if (query.month && query.year) name += `-${query.year}-${String(query.month).padStart(2, '0')}`;
+  if (query.from) name += `-from-${query.from}`;
+  if (query.to) name += `-to-${query.to}`;
+  return `${name}.csv`;
 }

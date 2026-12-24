@@ -35,7 +35,7 @@ public class LeadQuery {
 
 	/**
 	 * Lead counts per month and channel from {@code from} to {@code to}, optionally for one owner or one channel. The
-	 * query groups by detailed source and folds each into its channel. Spam is not a lead and is left out.
+	 * query groups by detailed source and folds each into its channel. Only counted leads (prospective, not spam).
 	 */
 	public Map<MarketingPeriod, Map<LeadSource, Long>> monthly(MarketingPeriod from, MarketingPeriod to, Long ownerId,
 			LeadSource source) {
@@ -57,10 +57,10 @@ public class LeadQuery {
 		return counts;
 	}
 
-	/** One month's leads per status. */
+	/** One month's prospective leads per status, spam included. */
 	public Map<LeadStatus, Long> byStatus(MarketingPeriod period, Long ownerId) {
 		Map<LeadStatus, Long> counts = new EnumMap<>(LeadStatus.class);
-		jdbc.query("select l.status, count(*) as leads from marketing_leads l where " + filters(ownerId)
+		jdbc.query("select l.status, count(*) as leads from marketing_leads l where " + filters(ownerId) + PROSPECTIVE
 				+ " group by l.status", range(period, period, ownerId), rs -> {
 					counts.put(LeadStatus.valueOf(rs.getString("status")), rs.getLong("leads"));
 				});
@@ -89,8 +89,14 @@ public class LeadQuery {
 		return links;
 	}
 
-	/** Spam records are kept but are not leads: they count nowhere except the per-status figures. */
-	public static final String COUNTED = " and l.status <> 'SPAM'";
+	/** Only prospective leads are sales leads; promotional and job enquiries count nowhere. */
+	public static final String PROSPECTIVE = " and l.lead_type = 'PROSPECTIVE'";
+
+	/**
+	 * The leads that count ({@code MarketingLead.counted()}): prospective, and not spam. Spam records are kept but
+	 * count nowhere except the per-status figures.
+	 */
+	public static final String COUNTED = PROSPECTIVE + " and l.status <> 'SPAM'";
 
 	private static MapSqlParameterSource range(MarketingPeriod from, MarketingPeriod to, Long ownerId) {
 		MapSqlParameterSource params = new MapSqlParameterSource().addValue("from", from.firstDay())

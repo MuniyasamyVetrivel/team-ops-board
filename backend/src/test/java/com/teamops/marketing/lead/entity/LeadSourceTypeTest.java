@@ -13,7 +13,12 @@ class LeadSourceTypeTest {
 
 	@Test
 	void eachSourceAsksForTheFieldsInTheDiagram() {
-		assertThat(LeadSourceType.EMAIL_CAMPAIGN.fields()).containsExactly(LeadSourceField.CAMPAIGN_NAME);
+		// The email report also gives the pages a contact clicked through to.
+		assertThat(LeadSourceType.EMAIL_CAMPAIGN.fields()).containsExactlyInAnyOrder(LeadSourceField.CAMPAIGN_NAME,
+				LeadSourceField.PAGES_VISITED);
+		// RB2B reports where a tracked visitor came from.
+		assertThat(LeadSourceType.TRACKING_TOOL.fields()).containsExactlyInAnyOrder(LeadSourceField.LANDING_PAGE,
+				LeadSourceField.PAGES_VISITED, LeadSourceField.TRAFFIC_SOURCE);
 		assertThat(LeadSourceType.BOOTH_VISITOR.fields()).containsExactly(LeadSourceField.EVENT_NAME);
 		assertThat(LeadSourceType.WEBINAR_ATTENDEE.fields()).containsExactly(LeadSourceField.WEBINAR_NAME);
 		assertThat(LeadSourceType.WEBSITE_CONTENT_DOWNLOAD.fields())
@@ -59,6 +64,21 @@ class LeadSourceTypeTest {
 		for (LeadStatus status : LeadStatus.values()) {
 			assertThat(status.counted()).as(status.name()).isEqualTo(status != LeadStatus.SPAM);
 		}
+	}
+
+	@Test
+	void onlyAProspectiveLeadThatIsNotSpamCounts() {
+		assertThat(LeadType.PROSPECTIVE.counted()).isTrue();
+		assertThat(LeadType.PROMOTIONAL_ENQUIRY.counted()).isFalse();
+		assertThat(LeadType.JOB_ENQUIRY.counted()).isFalse();
+
+		MarketingLead lead = new MarketingLead();
+		assertThat(lead.counted()).as("a new lead is prospective and new").isTrue();
+		lead.setStatus(LeadStatus.SPAM);
+		assertThat(lead.counted()).isFalse();
+		lead.setStatus(LeadStatus.QUALIFIED);
+		lead.setLeadType(LeadType.JOB_ENQUIRY);
+		assertThat(lead.counted()).isFalse();
 	}
 
 }

@@ -1,7 +1,9 @@
 package com.teamops.marketing.controller;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -61,11 +63,14 @@ public class MarketingImportController {
 			.body(body);
 	}
 
-	/** Validates the file and returns valid rows, invalid rows and their errors. Saves nothing. */
+	/**
+	 * Validates the file (CSV or .xlsx) and returns valid rows, invalid rows and their errors. Saves nothing. The
+	 * importer's options come as {@code option.<key>} parameters.
+	 */
 	@PostMapping(path = "/{type}/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	public ImportPreview preview(@PathVariable String type, @RequestPart("file") MultipartFile file,
-			@AuthenticationPrincipal AuthenticatedUser actor) {
-		return importService.preview(Area.MARKETING, type, file, actor);
+			@RequestParam Map<String, String> params, @AuthenticationPrincipal AuthenticatedUser actor) {
+		return importService.preview(Area.MARKETING, type, file, options(params), actor);
 	}
 
 	/**
@@ -75,9 +80,23 @@ public class MarketingImportController {
 	@PostMapping(path = "/{type}/commit", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	public ImportResult commit(@PathVariable String type, @RequestPart("file") MultipartFile file,
 			@RequestParam String checksum, @RequestParam(defaultValue = "false") boolean skipInvalid,
-			@AuthenticationPrincipal AuthenticatedUser actor, HttpServletRequest request) {
-		return importService.commit(Area.MARKETING, type, file, checksum, skipInvalid, actor,
+			@RequestParam Map<String, String> params, @AuthenticationPrincipal AuthenticatedUser actor,
+			HttpServletRequest request) {
+		return importService.commit(Area.MARKETING, type, file, options(params), checksum, skipInvalid, actor,
 				ClientInfo.from(request));
+	}
+
+	private static final String OPTION = "option.";
+
+	/** The {@code option.<key>} parameters, by key. */
+	static Map<String, String> options(Map<String, String> params) {
+		Map<String, String> options = new HashMap<>();
+		params.forEach((name, value) -> {
+			if (name.startsWith(OPTION) && name.length() > OPTION.length()) {
+				options.put(name.substring(OPTION.length()), value);
+			}
+		});
+		return options;
 	}
 
 }

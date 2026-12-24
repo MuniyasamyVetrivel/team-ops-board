@@ -6,12 +6,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +37,7 @@ import org.springframework.test.web.servlet.request.AbstractMockHttpServletReque
 
 import com.jayway.jsonpath.JsonPath;
 import com.teamops.common.config.BusinessCalendar;
+import com.teamops.common.csv.TestWorkbooks;
 import com.teamops.department.repository.DepartmentRepository;
 import com.teamops.marketing.common.LeadSource;
 import com.teamops.marketing.common.MarketingPeriod;
@@ -113,6 +120,9 @@ class LeadFlowIT {
 	@AfterEach
 	void cleanUp() {
 		jdbc.update("DELETE FROM marketing_leads WHERE owner_id = ? OR created_by IN (?, ?)", editorId, editorId, adminId);
+		// Uploaded report rows have no owner; they carry the nonce in their email or company.
+		jdbc.update("DELETE FROM marketing_leads WHERE email LIKE ? OR company LIKE ?", "%" + nonce + "%",
+				"%" + nonce + "%");
 		jdbc.update("DELETE FROM paid_campaigns WHERE owner_id = ?", editorId);
 		jdbc.update("DELETE FROM email_campaigns WHERE owner_id = ?", editorId);
 		jdbc.update("DELETE FROM content_items WHERE title LIKE ?", nonce + "%");
@@ -363,7 +373,212 @@ class LeadFlowIT {
 			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 		assertThat(csv).contains("INDIVIDUAL,Anita Rao,,Acme,anita@" + nonce.toLowerCase() + ".example")
 			.contains("," + today + ",,EMAIL_CAMPAIGN,EMAIL,")
-			.contains("," + campaign + ",NEW,NOT_STARTED,");
+			.contains("," + campaign + ",NEW,Yes,NOT_STARTED,")
+			.startsWith("﻿Lead ID,Lead type,Record type,");
+	}
+
+	@Test
+	void promotionalAndJobEnquiriesAreKeptFilteredAndDownloadedButNeverCounted() throws Exception {
+		MarketingPeriod current = MarketingPeriod.of(today);
+		BigDecimal websiteBefore = actual("WEBSITE_LEADS", current);
+		long totalBefore = summaryTotal();
+		LocalDate closed = current.plusMonths(-3).firstDay().plusDays(4);
+
+		// Not a lead, so a closed month is no obstacle (for a prospective lead it is: see the first test).
+		Long job = id(create(typed("JOB_ENQUIRY", "Job Seeker", closed)).andExpect(status().isCreated())
+			.andExpect(jsonPath("$.leadType").value("JOB_ENQUIRY"))
+			.andExpect(jsonPath("$.counted").value(false))
+			.andExpect(jsonPath("$.countLocked").value(false)), "$.id");
+		create(typed("JOB_ENQUIRY", "Too Early", today.plusDays(1))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("FUTURE_LEAD_DATE"));
+		Long promo = id(create(typed("PROMOTIONAL_ENQUIRY", "Agency Pitch", today)).andExpect(status().isCreated()),
+				"$.id");
+		assertThat(actual("WEBSITE_LEADS", current)).isEqualByComparingTo(websiteBefore);
+		assertThat(summaryTotal()).isEqualTo(totalBefore);
+
+		create(typed("PROSPECTIVE", "Real Buyer", today)).andExpect(status().isCreated())
+			.andExpect(jsonPath("$.counted").value(true));
+		assertThat(actual("WEBSITE_LEADS", current)).isEqualByComparingTo(websiteBefore.add(BigDecimal.ONE));
+		assertThat(summaryTotal()).isEqualTo(totalBefore + 1);
+
+		// Filters: by type, and by a date range.
+		as(viewerToken, get("/api/marketing/leads").param("ownerId", editorId.toString())
+			.param("leadType", "JOB_ENQUIRY", "PROMOTIONAL_ENQUIRY"))
+			.andExpect(jsonPath("$.content[*].id").value(Matchers.containsInAnyOrder(job.intValue(), promo.intValue())));
+		as(viewerToken, get("/api/marketing/leads").param("ownerId", editorId.toString())
+			.param("from", closed.toString())
+			.param("to", closed.toString())).andExpect(jsonPath("$.content[*].id").value(Matchers.contains(job.intValue())));
+		as(viewerToken, get("/api/marketing/leads").param("from", today.toString()).param("to", closed.toString()))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
+
+		// The download takes the same filters and is named after them.
+		String csv = as(viewerToken, get("/api/marketing/leads/export").param("ownerId", editorId.toString())
+			.param("leadType", "JOB_ENQUIRY")
+			.param("from", closed.toString())
+			.param("to", today.toString())).andExpect(status().isOk())
+			.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION,
+					Matchers.containsString("leads-job-enquiry-from-" + closed + "-to-" + today + ".csv")))
+			.andReturn()
+			.getResponse()
+			.getContentAsString(StandardCharsets.UTF_8);
+		assertThat(csv).contains(",JOB_ENQUIRY,INDIVIDUAL,Job Seeker,")
+			.contains(",No,")
+			.doesNotContain("Agency Pitch")
+			.doesNotContain("Real Buyer");
+	}
+
+	@Test
+	void anEmailCampaignReportWorkbookImportsEveryContactWithItsEngagement() throws Exception {
+		String campaign = nonce + " SAP 5";
+		double serial = ChronoUnit.DAYS.between(LocalDate.of(1899, 12, 30), today);
+		String domain = nonce.toLowerCase() + ".example";
+		String clickedPages = "https://tritusa.com.au/\nhttps://tritusa.com.au/contact-us/";
+		// The report's own headers, with "Lead Clicked Source URL" and "Audience Action" holding each other's values.
+		List<Object> header = List.of("First Name", "Last Name", "Company Name", "Lead Email", "Job title", "LinkedIn ",
+				"Lead Clicked Source URL", "Engagement Date", "Audience Action", "Phone", "Location");
+		MockMultipartFile report = workbook("Email Campaign SAP 5 Reports.xlsx", TestWorkbooks.of(List.of(header,
+				List.of("Anita", "Rao", "Acme", "anita@" + domain, "Head of QA", "NA", "Opened",
+						TestWorkbooks.date(serial), "NA", "NA", "Australia"),
+				List.of("Ben", "Lee", "Globex", "ben@" + domain, "CIO", "https://www.linkedin.com/in/ben",
+						"Opened/Clicked", TestWorkbooks.date(serial), clickedPages, "NA", "United States"),
+				List.of("Anita", "Rao", "Acme", "ANITA@" + domain, "Head of QA", "NA", "Opened",
+						TestWorkbooks.date(serial), "NA", "NA", "Australia"))));
+
+		as(editorToken, multipart("/api/marketing/imports/email-campaign-leads/preview").file(report))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("IMPORT_OPTION_REQUIRED"));
+		String preview = as(editorToken, multipart("/api/marketing/imports/email-campaign-leads/preview").file(report)
+			.param("option.campaignName", campaign)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.validCount").value(2))
+			.andExpect(jsonPath("$.invalidCount").value(1))
+			.andExpect(jsonPath("$.invalidRows[0].errors[0].message").value("Duplicate of row 2"))
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+		String checksum = JsonPath.read(preview, "$.checksum");
+
+		// The options are part of what was checked: the same file as job enquiries needs its own preview.
+		as(editorToken, multipart("/api/marketing/imports/email-campaign-leads/commit").file(report)
+			.param("checksum", checksum)
+			.param("skipInvalid", "true")
+			.param("option.campaignName", campaign)
+			.param("option.leadType", "JOB_ENQUIRY")).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("IMPORT_FILE_CHANGED"));
+		as(editorToken, multipart("/api/marketing/imports/email-campaign-leads/commit").file(report)
+			.param("checksum", checksum)
+			.param("skipInvalid", "true")
+			.param("option.campaignName", campaign)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.imported").value(2));
+
+		Map<String, Object> ben = jdbc.queryForMap("""
+				SELECT lead_type, record_type, name, designation, source_type, email_engagement, campaign_name,
+				       pages_visited, country, provider, lead_date, status
+				FROM marketing_leads WHERE email = ?""", "ben@" + domain);
+		assertThat(ben).containsEntry("lead_type", "PROSPECTIVE")
+			.containsEntry("record_type", "INDIVIDUAL")
+			.containsEntry("name", "Ben Lee")
+			.containsEntry("designation", "CIO")
+			.containsEntry("source_type", "EMAIL_CAMPAIGN")
+			.containsEntry("email_engagement", "CLICKED")
+			.containsEntry("campaign_name", campaign)
+			.containsEntry("pages_visited", clickedPages)
+			.containsEntry("country", "United States")
+			.containsEntry("provider", "EMAIL_REPORT")
+			.containsEntry("status", "NEW");
+		assertThat(ben.get("lead_date")).hasToString(today.toString());
+		assertThat(jdbc.queryForMap("SELECT email_engagement, phone, linkedin_url FROM marketing_leads WHERE email = ?",
+				"anita@" + domain)).containsEntry("email_engagement", "OPENED")
+			.containsEntry("phone", null)
+			.containsEntry("linkedin_url", null);
+		as(viewerToken, get("/api/marketing/leads").param("search", domain).param("engagement", "CLICKED")
+			.param("from", today.toString())).andExpect(jsonPath("$.totalElements").value(1))
+			.andExpect(jsonPath("$.content[0].emailEngagement").value("CLICKED"));
+
+		// Uploading the same report again adds nothing.
+		as(editorToken, multipart("/api/marketing/imports/email-campaign-leads/preview").file(report)
+			.param("option.campaignName", campaign)).andExpect(jsonPath("$.validCount").value(0));
+	}
+
+	@Test
+	void anRb2bWorkbookImportsCompanyAndPersonalVisitorsFromBothSheets() throws Exception {
+		LocalDate yesterday = today.minusDays(1);
+		String visit = yesterday.format(DateTimeFormatter.ofPattern("MM/dd/yyyy")) + " 12:44 AM EDT";
+		Map<String, List<List<Object>>> sheets = new LinkedHashMap<>();
+		sheets.put("Company Level Vistors", List.of(
+				List.of("Company Name", "Industry", "Visitor Location", "Employees count", "Company Website",
+						"Company Linkedin URL", "Company Location", "Source ", "Pages Visited", "Date and Time"),
+				List.of(nonce + " Cengage ", "E-Learning Providers", "Mason, OH", TestWorkbooks.number("5001"),
+						"cengage.com", "https://www.linkedin.com/company/cengage", "Boston, MA", "Google",
+						"https://tritusa.com.au/sap-testing/\nhttps://tritusa.com.au/contact-us/", visit)));
+		sheets.put("Personal Level Vistors", List.of(
+				List.of("First Name", "Last Name", "Work Email", "Phone Number", "Job Title", "Company Name", "LinkedIn",
+						"Visitor Location", "Source ", "Pages Visited"),
+				List.of("Sam", "Ortiz", "sam@" + nonce.toLowerCase() + ".example", "NA", "IT Director", nonce + " PUC",
+						"https://www.linkedin.com/in/sam", "Angwin, CA", "LinkedIn", "https://tritusa.com.au/")));
+		sheets.put("Notes", List.of(List.of("Exported from RB2B")));
+		MockMultipartFile report = workbook("Tritusa_RB2B_Vistors & Personal_Leads.xlsx", TestWorkbooks.of(sheets));
+
+		String preview = as(editorToken, multipart("/api/marketing/imports/rb2b-leads/preview").file(report)
+			.param("option.leadType", "PROSPECTIVE")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.validCount").value(2))
+			.andExpect(jsonPath("$.sheets").value(Matchers.contains("Company Level Vistors", "Personal Level Vistors")))
+			.andExpect(jsonPath("$.ignoredSheets").value(Matchers.contains("Notes")))
+			.andExpect(jsonPath("$.validRows[0].sheet").value("Company Level Vistors"))
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+		as(editorToken, multipart("/api/marketing/imports/rb2b-leads/commit").file(report)
+			.param("checksum", (String) JsonPath.read(preview, "$.checksum"))
+			.param("option.leadType", "PROSPECTIVE")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.imported").value(2));
+
+		Map<String, Object> company = jdbc.queryForMap("""
+				SELECT record_type, industry, company_size, location, company_location, company_website, source_type,
+				       traffic_source, landing_page, provider, lead_date, id
+				FROM marketing_leads WHERE company = ?""", nonce + " Cengage");
+		assertThat(company).containsEntry("record_type", "COMPANY")
+			.containsEntry("industry", "E-Learning Providers")
+			.containsEntry("company_size", "5001")
+			.containsEntry("location", "Mason, OH")
+			.containsEntry("company_location", "Boston, MA")
+			.containsEntry("company_website", "https://cengage.com")
+			.containsEntry("source_type", "TRACKING_TOOL")
+			.containsEntry("traffic_source", "Google")
+			.containsEntry("landing_page", "https://tritusa.com.au/sap-testing/")
+			.containsEntry("provider", "RB2B");
+		// 12:44 AM EDT (UTC-4) is 10:14 in Kolkata, the same day.
+		assertThat(company.get("lead_date")).hasToString(yesterday.toString());
+		as(viewerToken, get("/api/marketing/leads/" + company.get("id")))
+			.andExpect(jsonPath("$.receivedTime").value(Matchers.startsWith("10:14")));
+		Map<String, Object> person = jdbc.queryForMap("""
+				SELECT record_type, name, designation, location, traffic_source, lead_date
+				FROM marketing_leads WHERE company = ?""", nonce + " PUC");
+		assertThat(person).containsEntry("record_type", "INDIVIDUAL")
+			.containsEntry("name", "Sam Ortiz")
+			.containsEntry("designation", "IT Director")
+			.containsEntry("location", "Angwin, CA")
+			.containsEntry("traffic_source", "LinkedIn");
+		// The personal sheet has no date: it takes the upload's date, today by default.
+		assertThat(person.get("lead_date")).hasToString(today.toString());
+	}
+
+	private long summaryTotal() throws Exception {
+		return JsonPath.<Integer>read(as(editorToken, get("/api/marketing/leads/summary")
+			.param("ownerId", editorId.toString())).andReturn().getResponse().getContentAsString(), "$.total");
+	}
+
+	/** An individual website-form lead of the given type. */
+	private String typed(String leadType, String name, LocalDate date) {
+		return """
+				{"leadType":"%s","recordType":"INDIVIDUAL","name":"%s","sourceType":"WEBSITE_FORM_SUBMISSION",
+				 "leadDate":"%s","ownerId":%d}
+				""".formatted(leadType, name, date, editorId);
+	}
+
+	private static MockMultipartFile workbook(String name, byte[] bytes) {
+		return new MockMultipartFile("file", name, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				bytes);
 	}
 
 	private BigDecimal actual(String typeCode, MarketingPeriod period) {

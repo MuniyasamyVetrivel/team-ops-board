@@ -57,7 +57,7 @@ describe('CsvImportDialog', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('keyword')).toBeInTheDocument();
     expect(within(dialog).getByText('Required')).toBeInTheDocument();
-    await userEvent.upload(within(dialog).getByLabelText(/CSV file/), csvFile());
+    await userEvent.upload(within(dialog).getByLabelText(/^File/), csvFile());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Check file' }));
 
     expect(await within(dialog).findByRole('heading', { name: 'Review keywords.csv' })).toBeInTheDocument();
@@ -85,7 +85,7 @@ describe('CsvImportDialog', () => {
     renderPage(<CsvImportDialog definition={definition} open onOpenChange={() => {}} />, seoExecutive);
 
     const dialog = await screen.findByRole('dialog');
-    await userEvent.upload(within(dialog).getByLabelText(/CSV file/), csvFile());
+    await userEvent.upload(within(dialog).getByLabelText(/^File/), csvFile());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Check file' }));
 
     expect(await within(dialog).findByRole('tab', { name: 'Valid rows (2)' })).toHaveAttribute('aria-selected', 'true');
@@ -111,7 +111,7 @@ describe('CsvImportDialog', () => {
     renderPage(<CsvImportDialog definition={{ ...definition, type: 'users', label: 'Users' }} endpoint={endpoint} open onOpenChange={onOpenChange} />, seoExecutive);
 
     const dialog = await screen.findByRole('dialog');
-    await userEvent.upload(within(dialog).getByLabelText(/CSV file/), csvFile());
+    await userEvent.upload(within(dialog).getByLabelText(/^File/), csvFile());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Check file' }));
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Import 2 rows' }));
 
@@ -131,10 +131,67 @@ describe('CsvImportDialog', () => {
     renderPage(<CsvImportDialog definition={definition} open onOpenChange={() => {}} />, seoExecutive);
 
     const dialog = await screen.findByRole('dialog');
-    await userEvent.upload(within(dialog).getByLabelText(/CSV file/), csvFile('keywords.xlsx'), { applyAccept: false });
+    await userEvent.upload(within(dialog).getByLabelText(/^File/), csvFile('keywords.xls'), { applyAccept: false });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Check file' }));
 
-    expect(await within(dialog).findByText(/Upload a .csv file/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Upload a .csv or .xlsx file/)).toBeInTheDocument();
     expect(adapter).not.toHaveBeenCalled();
+  });
+
+  it('sends the chosen options with an Excel file and shows the sheets it read', async () => {
+    const withOptions: ImportDefinition = {
+      ...definition,
+      options: [
+        {
+          key: 'leadType',
+          label: 'Lead type',
+          kind: 'CHOICE',
+          required: true,
+          description: 'For every row',
+          defaultValue: 'PROSPECTIVE',
+          choices: [
+            { value: 'PROSPECTIVE', label: 'Prospective lead' },
+            { value: 'JOB_ENQUIRY', label: 'Job enquiry' },
+          ],
+        },
+        { key: 'campaignName', label: 'Campaign name', kind: 'TEXT', required: false, description: '', defaultValue: null, choices: [] },
+      ],
+    };
+    const sent: FormData[] = [];
+    mockApi({
+      'POST /marketing/imports/keywords/preview': (config) => {
+        sent.push(config.data as FormData);
+        return {
+          ...preview,
+          sheets: ['Company Level', 'Personal Level'],
+          ignoredSheets: ['Notes'],
+          validRows: preview.validRows.map((row, i) => ({ ...row, sheet: i === 0 ? 'Company Level' : 'Personal Level' })),
+        };
+      },
+      'POST /marketing/imports/keywords/commit': (config) => {
+        sent.push(config.data as FormData);
+        return { type: 'keywords', imported: 2, skipped: 1, resultFile: null };
+      },
+    });
+    renderPage(<CsvImportDialog definition={withOptions} open onOpenChange={() => {}} />, seoExecutive);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(/Lead type/)).toHaveValue('PROSPECTIVE');
+    await userEvent.selectOptions(within(dialog).getByLabelText(/Lead type/), 'JOB_ENQUIRY');
+    await userEvent.type(within(dialog).getByLabelText(/Campaign name/), 'SAP 5');
+    const workbook = new File(['PK'], 'visitors.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    await userEvent.upload(within(dialog).getByLabelText(/^File/), workbook);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Check file' }));
+
+    expect(await within(dialog).findByText(/Read sheets: Company Level, Personal Level/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Skipped \(none of the columns\): Notes/)).toBeInTheDocument();
+    expect(sent[0]!.get('option.leadType')).toBe('JOB_ENQUIRY');
+    expect(sent[0]!.get('option.campaignName')).toBe('SAP 5');
+
+    await userEvent.click(within(dialog).getByLabelText(/Skip the 1 invalid row/));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import 2 rows' }));
+    expect(await within(dialog).findByText('Imported 2 rows')).toBeInTheDocument();
+    // The commit repeats the options, which the checksum covers.
+    expect(sent[1]!.get('option.leadType')).toBe('JOB_ENQUIRY');
   });
 });

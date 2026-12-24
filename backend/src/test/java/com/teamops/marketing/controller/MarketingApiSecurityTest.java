@@ -2,6 +2,7 @@ package com.teamops.marketing.controller;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -15,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -110,17 +112,21 @@ class MarketingApiSecurityTest {
 
 	@Test
 	void commitPassesTheChecksumAndSkipFlag() throws Exception {
-		when(importService.commit(eq(Area.MARKETING), eq("keywords"), any(), eq("abc"), eq(true), any(), any()))
+		when(importService.commit(eq(Area.MARKETING), eq("keywords"), any(), anyMap(), eq("abc"), eq(true), any(),
+				any()))
 			.thenReturn(new ImportResult("keywords", 4, 1));
 
 		mvc.perform(multipart("/api/marketing/imports/keywords/commit").file(csv())
 			.param("checksum", "abc")
 			.param("skipInvalid", "true")
+			.param("option.leadType", "JOB_ENQUIRY")
 			.header(HttpHeaders.AUTHORIZATION, bearer(MARKETER)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.imported").value(4))
 			.andExpect(jsonPath("$.skipped").value(1));
-		verify(importService).commit(eq(Area.MARKETING), eq("keywords"), any(), eq("abc"), eq(true), eq(MARKETER), any());
+		// Only option.* parameters reach the importer, without their prefix.
+		verify(importService).commit(eq(Area.MARKETING), eq("keywords"), any(), eq(Map.of("leadType", "JOB_ENQUIRY")),
+				eq("abc"), eq(true), eq(MARKETER), any());
 
 		mvc.perform(multipart("/api/marketing/imports/keywords/commit").file(csv())
 			.header(HttpHeaders.AUTHORIZATION, bearer(MARKETER)))
