@@ -23,6 +23,7 @@ import com.teamops.user.dto.UserSummary;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -41,7 +42,8 @@ public final class LeadDtos {
 	 * A lead. {@code source} is the channel its {@code sourceType} counts towards; {@code displayName} is the contact's
 	 * name, or the company for a company-only lead. {@code countLocked}: its month is closed for the viewer, so the
 	 * fields that count towards targets (date and source) are fixed and it cannot be deleted; everything else stays
-	 * editable. {@code receivedTime} is in the business time zone. Only a prospective lead that is not spam counts
+	 * editable. {@code deleteLocked}: the viewer may not delete it, because it counts in a closed month and was not
+	 * uploaded (uploaded leads can be deleted in any month). {@code receivedTime} is in the business time zone. Only a prospective lead that is not spam counts
 	 * towards targets ({@code counted}).
 	 */
 	public record LeadItem(Long id, String code, LeadType leadType, LeadRecordType recordType, String name,
@@ -51,7 +53,29 @@ public final class LeadDtos {
 			SourceFields sourceFields, EmailEngagement emailEngagement, boolean counted, LeadLink link, DepartmentSummary department, LocalDate leadDate,
 			LocalTime receivedTime, LeadStatus status, LeadFollowUpStatus followUpStatus, Instant lastContactedAt,
 			UserSummary owner, String notes, String salesUpdate, LeadOrigin provider, String externalId,
-			UserSummary createdBy, boolean countLocked, Integer version, Instant createdAt, Instant updatedAt) {
+			UserSummary createdBy, boolean countLocked, boolean deleteLocked, Integer version, Instant createdAt,
+			Instant updatedAt) {
+
+	}
+
+	/** The leads to delete together: at most {@link #MAX} of them. */
+	public record BulkDelete(@NotEmpty @Size(max = MAX) List<@NotNull Long> ids) {
+
+		public static final int MAX = 1000;
+
+	}
+
+	/** What a bulk delete did: the leads moved to the recycle bin, and those it left with the reason. */
+	public record BulkDeleteResult(List<Long> deletedIds, List<SkippedLead> skipped) {
+
+	}
+
+	public record SkippedLead(Long id, String code, String displayName, String reason) {
+
+	}
+
+	/** The ids of the leads matching a filter, newest first, for "select all"; {@code truncated} past the limit. */
+	public record LeadIds(List<Long> ids, long total, boolean truncated) {
 
 	}
 

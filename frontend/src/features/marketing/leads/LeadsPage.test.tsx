@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InternalAxiosRequestConfig } from 'axios';
+import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api/client';
@@ -9,7 +10,7 @@ import { mockApi, renderPage } from '@/test/render';
 
 import type { MarketingContext } from '../api';
 import type { LeadSource, TargetItem, TypeRef } from '../targets/api';
-import type { Lead, LeadMonthCounts, LeadSummary, LinkOption } from './api';
+import type { BulkDeleteResult, Lead, LeadMonthCounts, LeadSummary, LinkOption } from './api';
 import LeadsPage from './LeadsPage';
 
 const originalAdapter = api.defaults.adapter;
@@ -133,6 +134,7 @@ function lead(overrides: Partial<Lead>): Lead {
     externalId: null,
     createdBy: priya,
     countLocked: false,
+    deleteLocked: false,
     version: 4,
     createdAt: '2026-10-06T05:00:00Z',
     updatedAt: '2026-10-06T05:00:00Z',
@@ -152,6 +154,7 @@ const lockedLead = lead({
   receivedTime: null,
   status: 'QUALIFIED',
   countLocked: true,
+  deleteLocked: true,
   version: 1,
 });
 
@@ -183,6 +186,60 @@ function routes(extra: Record<string, Handler> = {}): Record<string, Handler> {
 describe('LeadsPage', () => {
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
+    vi.restoreAllMocks();
+  });
+
+  it('deletes the ticked leads together, with an Undo, and never offers a locked one', async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(toast, 'success');
+    const deletes: InternalAxiosRequestConfig[] = [];
+    mockApi(routes({ 'POST /marketing/leads/bulk-delete': (config) => (deletes.push(config), { deletedIds: [1], skipped: [] } satisfies BulkDeleteResult) }));
+    renderPage(<LeadsPage />, editor);
+
+    expect(await screen.findByRole('checkbox', { name: 'Select Vikram Shah' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'Select Anita Rao' }));
+    const bar = screen.getByRole('region', { name: 'Selected leads' });
+    expect(within(bar).getByText('1 lead selected')).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: 'Delete 1 lead' }));
+
+    const confirm = await screen.findByRole('dialog', { name: 'Delete 1 lead?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Delete 1 lead' }));
+    await vi.waitFor(() => expect(deletes).toHaveLength(1));
+    expect(body(deletes[0]!)).toEqual({ ids: [1] });
+    await vi.waitFor(() => expect(success).toHaveBeenCalledWith('1 lead deleted', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) })));
+    expect(screen.queryByRole('region', { name: 'Selected leads' })).not.toBeInTheDocument();
+  });
+
+  it('selects every lead matching the filters and reports the ones left', async () => {
+    const user = userEvent.setup();
+    const warning = vi.spyOn(toast, 'warning');
+    const idRequests: InternalAxiosRequestConfig[] = [];
+    mockApi(
+      routes({
+        'GET /marketing/leads': () => ({ ...page([lead({}), lockedLead]), totalElements: 40, totalPages: 2 }),
+        'GET /marketing/leads/ids': (config) => (idRequests.push(config), { ids: Array.from({ length: 40 }, (_, i) => i + 1), total: 40, truncated: false }),
+        'POST /marketing/leads/bulk-delete': () =>
+          ({ deletedIds: Array.from({ length: 39 }, (_, i) => i + 1), skipped: [{ id: 40, code: 'LEAD-000040', displayName: 'Hand Entry', reason: 'Counts towards July 2026, which is closed. Only a Super Admin can delete it.' }] }) satisfies BulkDeleteResult,
+      }),
+    );
+    renderPage(<LeadsPage />, editor);
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Select every lead on this page' }));
+    const bar = screen.getByRole('region', { name: 'Selected leads' });
+    await user.click(within(bar).getByRole('button', { name: 'Select all 40 leads matching' }));
+    expect(await within(bar).findByText('40 leads selected')).toBeInTheDocument();
+    expect(idRequests[0]!.params).toMatchObject({ leadType: ['PROSPECTIVE'], month: 10, year: 2026 });
+
+    await user.click(within(bar).getByRole('button', { name: 'Delete 40 leads' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete 40 leads?' })).getByRole('button', { name: 'Delete 40 leads' }));
+    await vi.waitFor(() => expect(warning).toHaveBeenCalledWith('1 lead not deleted', expect.objectContaining({ description: expect.stringContaining('LEAD-000040') })));
+  });
+
+  it('offers no ticking to people who may not edit leads', async () => {
+    mockApi(routes());
+    renderPage(<LeadsPage />, viewer);
+    expect(await screen.findByRole('button', { name: 'Vikram Shah' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /^Select/ })).not.toBeInTheDocument();
   });
 
   it('shows the month against the Website Leads target and each source against its own', async () => {

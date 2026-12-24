@@ -6,6 +6,11 @@ package com.teamops.marketing.lead.entity;
  */
 public enum LeadOrigin {
 
-	MANUAL, CSV, WEBSITE, CRM, EMAIL_REPORT, RB2B
+	MANUAL, CSV, WEBSITE, CRM, EMAIL_REPORT, RB2B;
+
+	/** A bulk upload (CSV, email campaign report or RB2B), which may backfill any past month and be deleted there. */
+	public boolean uploaded() {
+		return this == CSV || this == EMAIL_REPORT || this == RB2B;
+	}
 
 }

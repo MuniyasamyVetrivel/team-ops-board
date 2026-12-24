@@ -123,6 +123,8 @@ class LeadFlowIT {
 		// Uploaded report rows have no owner; they carry the nonce in their email or company.
 		jdbc.update("DELETE FROM marketing_leads WHERE email LIKE ? OR company LIKE ?", "%" + nonce + "%",
 				"%" + nonce + "%");
+		jdbc.update("DELETE FROM recycle_bin_items WHERE entity_type = 'MARKETING_LEAD' AND deleted_by IN (?, ?)", editorId,
+				adminId);
 		jdbc.update("DELETE FROM paid_campaigns WHERE owner_id = ?", editorId);
 		jdbc.update("DELETE FROM email_campaigns WHERE owner_id = ?", editorId);
 		jdbc.update("DELETE FROM content_items WHERE title LIKE ?", nonce + "%");
@@ -379,6 +381,64 @@ class LeadFlowIT {
 			.contains("," + today + ",,EMAIL_CAMPAIGN,EMAIL,")
 			.contains("," + campaign + ",NEW,Yes,NOT_STARTED,")
 			.startsWith("﻿Lead ID,Lead type,Record type,");
+	}
+
+	@Test
+	void uploadedLeadsOfAClosedMonthAreSelectedAndDeletedTogether() throws Exception {
+		LocalDate closed = MarketingPeriod.of(today).plusMonths(-3).firstDay().plusDays(4);
+		String header = "name,source,lead_date,company,email,external_id\n";
+		MockMultipartFile file = csv(header + """
+				Old One,ORGANIC,%1$s,%2$s Ltd,one@%2$s.example,%2$s-1
+				Old Two,ORGANIC,%1$s,%2$s Ltd,two@%2$s.example,%2$s-2
+				""".formatted(closed, nonce));
+		String preview = as(editorToken, multipart("/api/marketing/imports/marketing-leads/preview").file(file))
+			.andExpect(jsonPath("$.validCount").value(2))
+			.andReturn().getResponse().getContentAsString();
+		as(editorToken, multipart("/api/marketing/imports/marketing-leads/commit").file(file)
+			.param("checksum", (String) JsonPath.read(preview, "$.checksum"))).andExpect(jsonPath("$.imported").value(2));
+		// Entered by hand in the closed month (only a Super Admin can): it stays where it counts.
+		Long byHand = id(as(adminToken, post("/api/marketing/leads").contentType(MediaType.APPLICATION_JSON)
+			.content(lead("Hand Entry", "ORGANIC", closed, null).replace("Acme Manufacturing", nonce + " Ltd")))
+			.andExpect(status().isCreated()), "$.id");
+
+		String ids = as(editorToken, get("/api/marketing/leads/ids").param("search", nonce))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(3))
+			.andExpect(jsonPath("$.truncated").value(false))
+			.andReturn().getResponse().getContentAsString();
+		List<Integer> all = JsonPath.read(ids, "$.ids");
+		as(editorToken, get("/api/marketing/leads").param("search", nonce).param("sort", "name,asc"))
+			.andExpect(jsonPath("$.content[0].name").value("Hand Entry"))
+			.andExpect(jsonPath("$.content[0].deleteLocked").value(true))
+			.andExpect(jsonPath("$.content[1].deleteLocked").value(false));
+
+		String body = "{\"ids\":" + all + "}";
+		as(viewerToken, post("/api/marketing/leads/bulk-delete").contentType(MediaType.APPLICATION_JSON).content(body))
+			.andExpect(status().isForbidden());
+		as(editorToken, post("/api/marketing/leads/bulk-delete").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"ids\":[]}")).andExpect(status().isBadRequest());
+		String result = as(editorToken, post("/api/marketing/leads/bulk-delete").contentType(MediaType.APPLICATION_JSON)
+			.content(body)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.deletedIds.length()").value(2))
+			.andExpect(jsonPath("$.skipped.length()").value(1))
+			.andExpect(jsonPath("$.skipped[0].id").value(byHand.intValue()))
+			.andExpect(jsonPath("$.skipped[0].reason").value(Matchers.containsString("Only a Super Admin")))
+			.andReturn().getResponse().getContentAsString();
+		as(editorToken, get("/api/marketing/leads").param("search", nonce))
+			.andExpect(jsonPath("$.totalElements").value(1));
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE actor_id = ? AND action = 'LEAD_DELETED'",
+				Integer.class, editorId)).isEqualTo(2);
+
+		// Each comes back with Undo, like a single delete.
+		Integer first = JsonPath.read(result, "$.deletedIds[0]");
+		as(editorToken, post("/api/recycle-bin/undo").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"entityType\":\"MARKETING_LEAD\",\"entityId\":" + first + "}")).andExpect(status().isOk());
+		as(editorToken, get("/api/marketing/leads").param("search", nonce))
+			.andExpect(jsonPath("$.totalElements").value(2));
+
+		// A Super Admin may delete the hand-entered one too.
+		as(adminToken, post("/api/marketing/leads/bulk-delete").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"ids\":[" + byHand + "]}")).andExpect(jsonPath("$.deletedIds[0]").value(byHand.intValue()));
 	}
 
 	@Test

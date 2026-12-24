@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -15,6 +16,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -46,7 +48,10 @@ import com.teamops.marketing.dto.MarketingDtos.Period;
 import com.teamops.marketing.email.entity.EmailCampaign;
 import com.teamops.marketing.email.entity.EmailCampaignStatus;
 import com.teamops.marketing.email.repository.EmailCampaignRepository;
+import com.teamops.marketing.lead.dto.LeadDtos.BulkDelete;
+import com.teamops.marketing.lead.dto.LeadDtos.BulkDeleteResult;
 import com.teamops.marketing.lead.dto.LeadDtos.ChangeStatus;
+import com.teamops.marketing.lead.dto.LeadDtos.LeadIds;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadItem;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadLink;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadSummary;
@@ -55,6 +60,7 @@ import com.teamops.marketing.lead.dto.LeadDtos.LinkCount;
 import com.teamops.marketing.lead.dto.LeadDtos.LinkOption;
 import com.teamops.marketing.lead.dto.LeadDtos.MonthCounts;
 import com.teamops.marketing.lead.dto.LeadDtos.SaveLead;
+import com.teamops.marketing.lead.dto.LeadDtos.SkippedLead;
 import com.teamops.marketing.lead.dto.LeadDtos.SourceCount;
 import com.teamops.marketing.lead.dto.LeadDtos.SourceFields;
 import com.teamops.marketing.lead.dto.LeadDtos.StatusCount;
@@ -432,13 +438,62 @@ public class LeadService {
 	@Transactional
 	public void delete(Long id, AuthenticatedUser actor, ClientInfo client) {
 		MarketingLead lead = load(id);
-		if (lead.counted()) {
+		if (deleteLocked(lead, calendar.today(), actor)) {
 			requireOpen(lead.getLeadDate(), actor, "This lead counts towards");
 		}
+		moveToBin(lead, actor, client);
+	}
+
+	/**
+	 * Deletes the leads it may (each to the recycle bin, audited like a single delete) and reports the rest: those in
+	 * a closed month that were entered by hand, and ids that are not (or no longer) leads.
+	 */
+	@Transactional
+	public BulkDeleteResult deleteAll(List<Long> ids, AuthenticatedUser actor, ClientInfo client) {
+		LocalDate today = calendar.today();
+		Map<Long, MarketingLead> found = new HashMap<>();
+		leadRepository.findAllById(new LinkedHashSet<>(ids)).forEach(l -> found.put(l.getId(), l));
+		List<Long> deleted = new ArrayList<>();
+		List<SkippedLead> skipped = new ArrayList<>();
+		for (Long id : new LinkedHashSet<>(ids)) {
+			MarketingLead lead = found.get(id);
+			if (lead == null) {
+				skipped.add(new SkippedLead(id, null, null, "Not found; it may already be deleted"));
+			}
+			else if (deleteLocked(lead, today, actor)) {
+				skipped.add(new SkippedLead(id, lead.getCode(), lead.displayName(), "Counts towards "
+						+ lead.period().label() + ", which is closed. Only a Super Admin can delete it."));
+			}
+			else {
+				moveToBin(lead, actor, client);
+				deleted.add(id);
+			}
+		}
+		return new BulkDeleteResult(deleted, skipped);
+	}
+
+	/** The ids of the leads matching the filter, newest first, up to {@link BulkDelete#MAX}. */
+	public LeadIds ids(LeadFilter filter) {
+		Page<MarketingLead> page = leadRepository.findAll(spec(filter),
+				PageRequest.of(0, BulkDelete.MAX, Sort.by(Sort.Order.desc("leadDate"), Sort.Order.desc("id"))));
+		return new LeadIds(page.map(MarketingLead::getId).getContent(), page.getTotalElements(),
+				page.getTotalElements() > BulkDelete.MAX);
+	}
+
+	private void moveToBin(MarketingLead lead, AuthenticatedUser actor, ClientInfo client) {
 		recycleBin.moveToBin(lead, actor);
-		auditService.record(AuditAction.LEAD_DELETED, actor.id(), ENTITY, id,
+		auditService.record(AuditAction.LEAD_DELETED, actor.id(), ENTITY, lead.getId(),
 				Map.of("code", lead.getCode(), "sourceType", lead.getSourceType(), "leadDate", lead.getLeadDate().toString()),
 				client);
+	}
+
+	/**
+	 * A counted lead in a closed month stays where it counts, unless a Super Admin removes it. Uploaded leads are the
+	 * exception: an upload may backfill any past month, so a wrong one can be cleaned up there too.
+	 */
+	private static boolean deleteLocked(MarketingLead lead, LocalDate today, AuthenticatedUser viewer) {
+		return lead.counted() && !lead.getProvider().uploaded()
+				&& !MarketingMonths.canCorrect(lead.period(), today, viewer.isSuperAdmin());
 	}
 
 	// --- shared with the CSV importer -------------------------------------------------------------------------
@@ -555,7 +610,8 @@ public class LeadService {
 				l.getDepartment() == null ? null : DepartmentSummary.of(l.getDepartment()), l.getLeadDate(),
 				l.getReceivedTime(), l.getStatus(), l.getFollowUpStatus(), l.getLastContactedAt(),
 				UserSummary.of(l.getOwner()), l.getNotes(), l.getSalesUpdate(), l.getProvider(), l.getExternalId(),
-				UserSummary.of(l.getCreatedBy()), countLocked, l.getVersion(), l.getCreatedAt(), l.getUpdatedAt());
+				UserSummary.of(l.getCreatedBy()), countLocked, deleteLocked(l, today, viewer), l.getVersion(),
+				l.getCreatedAt(), l.getUpdatedAt());
 	}
 
 	static SourceFields sourceFieldsOf(MarketingLead l) {

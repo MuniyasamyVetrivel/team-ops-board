@@ -91,6 +91,8 @@ export interface Lead {
   externalId: string | null;
   createdBy: UserSummary | null;
   countLocked: boolean;
+  /** The viewer may not delete it: it counts in a closed month and was entered by hand (uploaded leads can go in any month). */
+  deleteLocked: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -302,6 +304,47 @@ export function useChangeLeadStatus(id: number) {
 
 export function useDeleteLead() {
   return useLeadMutation((id: number) => api.delete(`/marketing/leads/${id}`).then(() => id));
+}
+
+/** Most leads one bulk delete takes (LeadDtos.BulkDelete.MAX). */
+export const BULK_DELETE_MAX = 1000;
+
+export interface SkippedLead {
+  id: number;
+  code: string | null;
+  displayName: string | null;
+  reason: string;
+}
+
+export interface BulkDeleteResult {
+  deletedIds: number[];
+  skipped: SkippedLead[];
+}
+
+export interface LeadIds {
+  ids: number[];
+  total: number;
+  truncated: boolean;
+}
+
+/** The ids of every lead matching the list's filters (newest first, up to 1,000), to select them all. */
+export function fetchLeadIds(query: Omit<LeadQuery, 'page' | 'size' | 'sort'>): Promise<LeadIds> {
+  return get<LeadIds>('/marketing/leads/ids', query);
+}
+
+/** Deletes many leads at once (to the recycle bin); those it may not delete come back in `skipped`. */
+export function useBulkDeleteLeads() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: number[]) => api.post<BulkDeleteResult>('/marketing/leads/bulk-delete', { ids }).then((r) => r.data),
+    onSuccess: (result) => {
+      result.deletedIds.forEach((id) => queryClient.removeQueries({ queryKey: leadKeys.detail(id) }));
+      void queryClient.invalidateQueries({ queryKey: leadKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ['marketing', 'targets'] });
+      void queryClient.invalidateQueries({ queryKey: ['marketing', 'email'] });
+      void queryClient.invalidateQueries({ queryKey: ['marketing', 'paid'] });
+    },
+  });
 }
 
 /** Downloads the leads matching the filters as CSV (opens in Excel). */

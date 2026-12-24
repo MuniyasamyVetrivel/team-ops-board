@@ -44,6 +44,7 @@ import {
   type LeadStatus,
   type LeadType,
 } from './api';
+import { LeadBulkBar } from './LeadBulkDelete';
 import { LeadDownloadDialog } from './LeadDownloadDialog';
 import { LeadFormDialog } from './LeadFormDialog';
 import { LeadSheet } from './LeadSheet';
@@ -165,6 +166,8 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
   const [sort, setSort] = useState(SORTS[0]!.value);
   const [page, setPage] = useState(0);
   const [downloading, setDownloading] = useState(false);
+  // Ticked leads for a bulk delete; they stay ticked across pages and are cleared when the filters change.
+  const [selected, setSelected] = useState<Set<number>>(new Set());
   const debounced = useDebouncedValue(search.trim());
 
   const query: Omit<LeadQuery, 'page' | 'size' | 'sort'> = {
@@ -186,7 +189,25 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
     return (value: T) => {
       setter(value);
       setPage(0);
+      setSelected(new Set());
     };
+  }
+
+  const pageLeads = leads.data?.content ?? [];
+  const selectable = pageLeads.filter((l) => !l.deleteLocked);
+  const pageSelected = selectable.length > 0 && selectable.every((l) => selected.has(l.id));
+
+  function toggle(id: number, on: boolean) {
+    const next = new Set(selected);
+    if (on) next.add(id);
+    else next.delete(id);
+    setSelected(next);
+  }
+
+  function togglePage(on: boolean) {
+    const next = new Set(selected);
+    selectable.forEach((l) => (on ? next.add(l.id) : next.delete(l.id)));
+    setSelected(next);
   }
 
   const filtered = Boolean(search || source || status || followUp || recordType || engagement);
@@ -285,9 +306,15 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
         />
       ) : (
         <>
+          {canEdit && selected.size > 0 && <LeadBulkBar selected={selected} onSelect={setSelected} pageSelected={pageSelected} total={leads.data.totalElements} query={query} />}
           <Table>
             <TableHeader>
               <TableRow>
+                {canEdit && (
+                  <TableHead className="w-10 pr-0">
+                    <Checkbox aria-label="Select every lead on this page" checked={pageSelected} disabled={selectable.length === 0} onChange={(e) => togglePage(e.target.checked)} />
+                  </TableHead>
+                )}
                 <TableHead>Lead</TableHead>
                 <TableHead>Company</TableHead>
                 <TableHead>Source</TableHead>
@@ -299,7 +326,18 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
             </TableHeader>
             <TableBody className={cn(leads.isPlaceholderData && 'opacity-60')}>
               {leads.data.content.map((l) => (
-                <TableRow key={l.id}>
+                <TableRow key={l.id} className={cn(selected.has(l.id) && 'bg-accent/30')}>
+                  {canEdit && (
+                    <TableCell className="w-10 pr-0">
+                      <Checkbox
+                        aria-label={`Select ${l.displayName}`}
+                        checked={selected.has(l.id)}
+                        disabled={l.deleteLocked}
+                        title={l.deleteLocked ? 'Entered by hand in a closed month: only a Super Admin can delete it' : undefined}
+                        onChange={(e) => toggle(l.id, e.target.checked)}
+                      />
+                    </TableCell>
+                  )}
                   <TableCell className="max-w-64">
                     <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" onClick={() => onOpen(l.id)}>
                       {l.displayName}

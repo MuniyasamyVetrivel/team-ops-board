@@ -32,7 +32,10 @@ import com.teamops.common.web.PageRequests;
 import com.teamops.common.web.PageResponse;
 import com.teamops.marketing.common.LeadSource;
 import com.teamops.marketing.common.MarketingPeriod;
+import com.teamops.marketing.lead.dto.LeadDtos.BulkDelete;
+import com.teamops.marketing.lead.dto.LeadDtos.BulkDeleteResult;
 import com.teamops.marketing.lead.dto.LeadDtos.ChangeStatus;
+import com.teamops.marketing.lead.dto.LeadDtos.LeadIds;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadItem;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadSummary;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadTrend;
@@ -212,6 +215,38 @@ public class LeadController {
 	public LeadItem changeStatus(@PathVariable Long id, @Valid @RequestBody ChangeStatus request,
 			@AuthenticationPrincipal AuthenticatedUser actor, HttpServletRequest http) {
 		return leadService.changeStatus(id, request, actor, ClientInfo.from(http));
+	}
+
+	/** The ids of the leads matching the list's filters (newest first, up to 1,000), for selecting them all. */
+	@GetMapping("/ids")
+	@PreAuthorize("hasAuthority('LEAD_EDIT')")
+	public LeadIds ids(@RequestParam(required = false) String search,
+			@RequestParam(required = false) Set<LeadType> leadType,
+			@RequestParam(required = false) Set<LeadRecordType> recordType,
+			@RequestParam(required = false) Set<LeadSource> source,
+			@RequestParam(required = false) Set<LeadSourceType> sourceType,
+			@RequestParam(required = false) Set<LeadStatus> status,
+			@RequestParam(required = false) Set<LeadFollowUpStatus> followUp,
+			@RequestParam(required = false) Set<EmailEngagement> engagement,
+			@RequestParam(required = false) Long ownerId, @RequestParam(required = false) Integer month,
+			@RequestParam(required = false) Integer year,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+			@RequestParam(required = false) Long emailCampaignId, @RequestParam(required = false) Long paidCampaignId,
+			@RequestParam(required = false) Long contentItemId) {
+		return leadService.ids(filter(search, leadType, recordType, source, sourceType, status, followUp, engagement,
+				ownerId, optionalPeriod(month, year), from, to, emailCampaignId, paidCampaignId, contentItemId));
+	}
+
+	/**
+	 * Deletes many leads at once (to the recycle bin). Leads it may not delete (counted in a closed month and entered
+	 * by hand, unless the actor is a Super Admin) are left and listed in {@code skipped}.
+	 */
+	@PostMapping("/bulk-delete")
+	@PreAuthorize("hasAuthority('LEAD_EDIT')")
+	public BulkDeleteResult deleteAll(@Valid @RequestBody BulkDelete request,
+			@AuthenticationPrincipal AuthenticatedUser actor, HttpServletRequest http) {
+		return leadService.deleteAll(request.ids(), actor, ClientInfo.from(http));
 	}
 
 	@DeleteMapping("/{id}")

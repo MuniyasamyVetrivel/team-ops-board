@@ -562,7 +562,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
         </div>
       </DialogBody>
       <DialogFooter>
-        {editing && !locked && (
+        {editing && !lead.deleteLocked && (
           <Button type="button" variant="ghost" className="mr-auto text-destructive" disabled={remove.isPending} onClick={() => (confirmingDelete ? void onDelete() : setConfirmingDelete(true))}>
             <Trash2 aria-hidden />
             {confirmingDelete ? 'Confirm delete' : 'Delete lead'}
