@@ -341,8 +341,12 @@ class LeadFlowIT {
 				Future Lead,ORGANIC,%5$s,Acme,future@%2$s.example,,%4$s,%2$s-2
 				Organic With Campaign,ORGANIC,%1$s,Acme,organic@%2$s.example,%3$s,%4$s,%2$s-3
 				Unknown Campaign,EMAIL,%1$s,Acme,unknown@%2$s.example,No such campaign %2$s,%4$s,%2$s-4
-				""".formatted(today, nonce, campaign, owner, today.plusDays(1))))).andExpect(status().isOk())
-			.andExpect(jsonPath("$.validCount").value(1))
+				Old Lead,ORGANIC,%6$s,Acme,old@%2$s.example,,%4$s,%2$s-5
+				""".formatted(today, nonce, campaign, owner, today.plusDays(1),
+				MarketingPeriod.of(today).plusMonths(-3).firstDay().plusDays(9)))))
+			.andExpect(status().isOk())
+			// A closed month refuses a hand-entered lead (see the first test), but an upload may backfill it.
+			.andExpect(jsonPath("$.validCount").value(2))
 			.andExpect(jsonPath("$.invalidCount").value(3))
 			.andExpect(jsonPath("$.invalidRows[0].errors[0].column").value("lead_date"))
 			.andExpect(jsonPath("$.invalidRows[1].errors[0].column").value("campaign"))

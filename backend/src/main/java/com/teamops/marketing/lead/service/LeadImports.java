@@ -55,7 +55,7 @@ public class LeadImports {
 
 	/**
 	 * The checks every imported lead passes: a name for an individual or a company for a company-only lead, not dated
-	 * in the future, an open month for a lead that counts, and no lead with the same external id, the same email on
+	 * in the future, and no lead with the same external id, the same email on
 	 * the same date (individuals) or the same company on the same date (company-only leads).
 	 */
 	public void check(RowReader row, LeadImportRow lead, Columns columns, AuthenticatedUser actor) {
@@ -66,7 +66,8 @@ public class LeadImports {
 			row.error(lead.recordType() == LeadRecordType.COMPANY ? columns.company() : columns.name(), ex.getMessage());
 		}
 		try {
-			leadService.requireCountable(lead.leadDate(), lead.counted(), actor);
+			// Bulk uploads backfill history, so any past month takes new leads; only hand edits are month-locked.
+			leadService.requireCountable(lead.leadDate(), false, actor);
 			leadService.requireReceivedNotFuture(lead.leadDate(), lead.receivedTime());
 		}
 		catch (ApiException ex) {
