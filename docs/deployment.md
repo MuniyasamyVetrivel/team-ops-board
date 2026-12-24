@@ -148,18 +148,21 @@ cp .env.prod.example .env.prod && chmod 600 .env.prod
 openssl rand -base64 32 | tr -d '/+='     # DB_PASSWORD, then again for MYSQL_ROOT_PASSWORD
 openssl rand -base64 64 | tr -d '\n'      # JWT_SECRET
 openssl rand -base64 32                   # BACKUP_ENCRYPTION_KEY
+openssl rand -base64 32                   # TOOLS_SECRET_KEY
 nano .env.prod
 ```
 
 Replace every `CHANGE_ME`:
 - `APP_VERSION`: the commit you checked out (`git rev-parse --short HEAD`).
 - `CLOUDFLARED_VERSION`: the current release from https://github.com/cloudflare/cloudflared/releases.
-- `TUNNEL_TOKEN`, the two MySQL passwords, `JWT_SECRET` and `BACKUP_ENCRYPTION_KEY`.
+- `TUNNEL_TOKEN`, the two MySQL passwords, `JWT_SECRET`, `BACKUP_ENCRYPTION_KEY` and `TOOLS_SECRET_KEY`.
 - `BOOTSTRAP_ADMIN_*`: the first Super Admin, as in [go-live-data.md](go-live-data.md).
 - `BACKUP_SECONDARY_S3_BUCKET` and the bucket's access key and secret.
 
-**Store `BACKUP_ENCRYPTION_KEY`, the MySQL passwords and `JWT_SECRET` in the password manager now.** Without the
-backup key no backup can ever be restored. Check that no placeholder is left:
+**Store `BACKUP_ENCRYPTION_KEY`, `TOOLS_SECRET_KEY`, the MySQL passwords and `JWT_SECRET` in the password manager
+now.** Without the backup key no backup can ever be restored. `TOOLS_SECRET_KEY` encrypts the tool passwords saved in
+Tools & Licences: backups hold only their ciphertext, so a restore needs the same key, and changing it makes every
+saved tool password unreadable. The backend does not start without it. Check that no placeholder is left:
 
 ```bash
 grep -n CHANGE_ME .env.prod || echo "all set"

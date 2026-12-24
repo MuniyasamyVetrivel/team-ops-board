@@ -77,6 +77,10 @@ app:
   recycle-bin:
     # Daily permanent delete of recycle bin items older than the Admin Settings retention (app.time-zone).
     purge-cron: ${RECYCLE_BIN_PURGE_CRON:0 30 2 * * *}
+  tools:
+    # Encrypts the login passwords kept in Tools & Licences (AES-256-GCM). Base64 of 32 random bytes. Without it
+    # passwords can be neither saved nor revealed; with a different key the saved ones cannot be read.
+    secret-key: ${TOOLS_SECRET_KEY:}
   backup:
     # Nightly encrypted backup of the database and the uploads folder (docs/backup-and-restore.md).
     enabled: ${BACKUP_ENABLED:true}

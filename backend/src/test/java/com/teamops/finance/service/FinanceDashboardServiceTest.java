@@ -23,6 +23,7 @@ import com.teamops.finance.dto.FinanceDtos.MonthSpend;
 import com.teamops.finance.entity.BillingCycle;
 import com.teamops.finance.entity.ExpenseCategory;
 import com.teamops.finance.entity.LicenceStatus;
+import com.teamops.finance.entity.RenewalDecision;
 import com.teamops.finance.repository.FinanceExpenseRepository;
 import com.teamops.finance.repository.FinanceExpenseRepository.CategoryTotal;
 import com.teamops.finance.repository.FinanceExpenseRepository.MonthTotal;
@@ -91,10 +92,12 @@ class FinanceDashboardServiceTest {
 
 	private static LicenceDto licence(String name, Long daysUntilRenewal, boolean underUsed, String utilisation,
 			String annualCost, String annualCostAud) {
-		return new LicenceDto(1L, name, null, null, null, null, 10, 4, 6, utilisation == null ? null : new BigDecimal(utilisation),
-				underUsed, false, List.of(), BillingCycle.YEARLY, null, "AUD",
-				annualCost == null ? null : new BigDecimal(annualCost), annualCostAud == null ? null : new BigDecimal(annualCostAud),
-				null, null, null, daysUntilRenewal, null, null, LicenceStatus.ACTIVE, null, 0, null, null);
+		return new LicenceDto(1L, name, null, null, null, null, null, null, null, null, null, null, 10, null, 4, 6,
+				utilisation == null ? null : new BigDecimal(utilisation), underUsed, false, List.of(), BillingCycle.YEARLY,
+				null, null, null, "AUD", annualCost == null ? null : new BigDecimal(annualCost),
+				annualCostAud == null ? null : new BigDecimal(annualCostAud), null, null, null, daysUntilRenewal, false,
+				RenewalDecision.PENDING_REVIEW, null, null, false, null, null, null, LicenceStatus.ACTIVE, null, false, 0,
+				null, null);
 	}
 
 	private static MonthTotal month(int year, int month, String total) {

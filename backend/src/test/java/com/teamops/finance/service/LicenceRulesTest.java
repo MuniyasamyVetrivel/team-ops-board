@@ -45,6 +45,10 @@ class LicenceRulesTest {
 		assertThat(LicenceRules.annualCost(new BigDecimal("9600"), BillingCycle.YEARLY)).isEqualByComparingTo("9600.00");
 		assertThat(LicenceRules.annualCost(new BigDecimal("499"), BillingCycle.ONE_OFF)).isNull();
 		assertThat(LicenceRules.annualCost(null, BillingCycle.YEARLY)).isNull();
+		assertThat(LicenceRules.annualCost(new BigDecimal("300"), BillingCycle.QUARTERLY)).isEqualByComparingTo("1200.00");
+		assertThat(LicenceRules.annualCost(new BigDecimal("700"), BillingCycle.HALF_YEARLY)).isEqualByComparingTo("1400.00");
+		assertThat(LicenceRules.annualCost(new BigDecimal("5000"), BillingCycle.MULTI_YEAR)).isNull();
+		assertThat(LicenceRules.annualCost(null, BillingCycle.FREE)).isEqualByComparingTo("0.00");
 	}
 
 	@Test
@@ -83,6 +87,23 @@ class LicenceRulesTest {
 	void theRenewalMayNotComeBeforeTheStart() {
 		assertThatCode(() -> LicenceRules.checkDates(TODAY, TODAY)).doesNotThrowAnyException();
 		assertThatThrownBy(() -> LicenceRules.checkDates(TODAY, TODAY.minusDays(1))).isInstanceOf(ApiException.class);
+	}
+
+	@Test
+	void theTotalCostIsAsEnteredOrCostPerLicenceTimesLicences() {
+		assertThat(LicenceRules.totalCost(new BigDecimal("9000.00"), new BigDecimal("480"), 20, BillingCycle.YEARLY))
+			.isEqualByComparingTo("9000.00");
+		assertThat(LicenceRules.totalCost(null, new BigDecimal("480.50"), 20, BillingCycle.YEARLY))
+			.isEqualByComparingTo("9610.00");
+		assertThat(LicenceRules.totalCost(null, new BigDecimal("480"), null, BillingCycle.YEARLY)).isNull();
+		assertThat(LicenceRules.totalCost(new BigDecimal("10"), null, 1, BillingCycle.FREE)).isEqualByComparingTo("0");
+	}
+
+	@Test
+	void usersInUseAreTheLargerOfTheUsersEnteredAndAssigned() {
+		assertThat(LicenceRules.usersInUse(null, 3)).isEqualTo(3);
+		assertThat(LicenceRules.usersInUse(18, 3)).isEqualTo(18);
+		assertThat(LicenceRules.usersInUse(2, 5)).isEqualTo(5);
 	}
 
 }

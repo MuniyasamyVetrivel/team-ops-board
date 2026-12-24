@@ -24,7 +24,7 @@ describe('visibleNavigation', () => {
     expect(ids).not.toContain('digital-marketing');
     expect(ids).not.toContain('administration');
     expect(labels(webEmployee)).not.toContain('Workload');
-    expect(labels(webEmployee)).toEqual(expect.arrayContaining(['Dashboard', 'My Tasks', 'Tickets', 'Team']));
+    expect(labels(webEmployee)).toEqual(expect.arrayContaining(['Dashboard', 'My Tasks', 'Tickets', 'Team', 'Tools & Licences']));
   });
 
   it('shows Backups only to the Super Admin and anyone granted BACKUP_VIEW', () => {

@@ -22,18 +22,34 @@ const currency = z
   .trim()
   .refine((v) => /^[A-Za-z]{3}$/.test(v), 'Use a three-letter code like INR or AUD');
 
-/** Mirrors FinanceDtos.SaveLicence, LicenceRules.checkDates and LicenceRules.checkPaymentMethod. */
-export const licenceSchema = z
-  .object({
+/** Mirrors the users limit on FinanceDtos.SaveLicence.totalUsers. */
+export const MAX_TOOL_USERS = 1_000_000;
+
+/** An optional email (@Email on the server). */
+const optionalEmail = text(255).refine((v) => v === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), 'Enter a valid email address');
+
+/** Mirrors FinanceDtos.SaveLicence, LicenceService.apply, LicenceRules.checkDates and LicenceRules.checkPaymentMethod. */
+const licenceFields = z.object({
     name: z.string().trim().min(1, 'Name is required').max(200, 'At most 200 characters'),
+    businessPurpose: text(5000),
+    planName: text(200),
+    billingRegion: z.enum(['', 'AUSTRALIA', 'INDIA', 'NEW_ZEALAND', 'SRI_LANKA', 'USA', 'OTHER']),
     vendorId: z.string(),
     ownerId: z.string(),
     departmentId: z.string(),
+    registeredEmail: optionalEmail,
+    registeredPhone: text(50),
+    mfaMethod: z.enum(['', 'MICROSOFT_AUTHENTICATOR', 'GOOGLE_AUTHENTICATOR', 'SMS_OTP', 'EMAIL_OTP', 'SECURITY_KEY', 'PASSKEY', 'OTHER', 'NOT_ENABLED']),
     seatsPaid: z
       .string()
       .trim()
-      .refine((v) => v === '' || (/^\d+$/.test(v) && Number(v) <= MAX_SEATS), `Enter 0 to ${MAX_SEATS.toLocaleString()} seats`),
-    billingCycle: z.enum(['MONTHLY', 'YEARLY', 'ONE_OFF']),
+      .refine((v) => v === '' || (/^\d+$/.test(v) && Number(v) <= MAX_SEATS), `Enter 0 to ${MAX_SEATS.toLocaleString()} licences`),
+    totalUsers: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || (/^\d+$/.test(v) && Number(v) <= MAX_TOOL_USERS), `Enter 0 to ${MAX_TOOL_USERS.toLocaleString()} users`),
+    billingCycle: z.enum(['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY', 'MULTI_YEAR', 'ONE_OFF', 'FREE']),
+    costPerLicence: money(),
     cost: money(),
     currency,
     startDate: z.string(),
@@ -44,12 +60,28 @@ export const licenceSchema = z
       .trim()
       .refine((v) => v === '' || /^\d{4}$/.test(v), 'Exactly the last 4 digits'),
     status: z.enum(['ACTIVE', 'TRIAL', 'CANCELLED']),
+    autoRenewal: z.boolean(),
+    renewalDecision: z.enum(['PENDING_REVIEW', 'RENEW', 'DO_NOT_RENEW', 'UPGRADE', 'DOWNGRADE', 'REPLACE']),
+    portalUrl: text(500).refine((v) => v === '' || /^https?:\/\/\S+$/i.test(v), 'Start the address with http:// or https://'),
+    loginEmail: text(255),
+    // Not trimmed: a password is kept exactly as typed.
+    password: z.string().max(500, 'At most 500 characters'),
+    clearPassword: z.boolean(),
+    billingEmail: optionalEmail,
     assignedUserIds: z.array(z.number()).max(MAX_ASSIGNED_USERS, `At most ${MAX_ASSIGNED_USERS} users`),
     notes: text(5000),
-  })
-  .refine((v) => !v.renewalDate || !v.startDate || v.renewalDate >= v.startDate, { path: ['renewalDate'], message: 'The renewal date must be on or after the start date' });
+  });
 
-export type LicenceValues = z.infer<typeof licenceSchema>;
+/** The licence form; Tools & Licences requires a department (ToolsLicenceService), the Finance Tracker doesn't. */
+export function makeLicenceSchema(departmentRequired: boolean) {
+  return licenceFields
+    .refine((v) => !v.renewalDate || !v.startDate || v.renewalDate >= v.startDate, { path: ['renewalDate'], message: 'The renewal date must be on or after the start date' })
+    .refine((v) => !departmentRequired || v.departmentId !== '', { path: ['departmentId'], message: 'Choose the department that uses this tool' });
+}
+
+export const licenceSchema = makeLicenceSchema(false);
+
+export type LicenceValues = z.infer<typeof licenceFields>;
 
 /** Mirrors FinanceDtos.SaveExpense and ExpenseService (GST is part of the amount, so it can't exceed it). */
 export const expenseSchema = z

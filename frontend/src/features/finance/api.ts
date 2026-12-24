@@ -11,14 +11,23 @@ import { cleanParams, serializeParams, type PageResponse, type UserSummary } fro
 /** Everything lives under the module's path, where the server enforces the module switch and FINANCE_VIEW / FINANCE_EDIT. */
 const BASE = '/modules/finance';
 
-/** Mirrors com.teamops.finance.entity.BillingCycle. */
-export type BillingCycle = 'MONTHLY' | 'YEARLY' | 'ONE_OFF';
+/** Mirrors com.teamops.finance.entity.BillingCycle (YEARLY is "Annually", ONE_OFF "One-time purchase"). */
+export type BillingCycle = 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'YEARLY' | 'MULTI_YEAR' | 'ONE_OFF' | 'FREE';
+/** Mirrors com.teamops.finance.entity.BillingRegion. */
+export type BillingRegion = 'AUSTRALIA' | 'INDIA' | 'NEW_ZEALAND' | 'SRI_LANKA' | 'USA' | 'OTHER';
+/** Mirrors com.teamops.finance.entity.MfaMethod. */
+export type MfaMethod = 'MICROSOFT_AUTHENTICATOR' | 'GOOGLE_AUTHENTICATOR' | 'SMS_OTP' | 'EMAIL_OTP' | 'SECURITY_KEY' | 'PASSKEY' | 'OTHER' | 'NOT_ENABLED';
+/** Mirrors com.teamops.finance.entity.RenewalDecision. */
+export type RenewalDecision = 'PENDING_REVIEW' | 'RENEW' | 'DO_NOT_RENEW' | 'UPGRADE' | 'DOWNGRADE' | 'REPLACE';
 /** Mirrors com.teamops.finance.entity.LicenceStatus: set by people. */
 export type LicenceStatus = 'ACTIVE' | 'TRIAL' | 'CANCELLED';
 /** Mirrors com.teamops.finance.entity.ExpenseCategory. */
 export type ExpenseCategory = 'SOFTWARE' | 'HARDWARE' | 'RECRUITMENT' | 'MARKETING' | 'TRAVEL' | 'TRAINING' | 'OFFICE' | 'OTHER';
 
-export const BILLING_CYCLES: BillingCycle[] = ['MONTHLY', 'YEARLY', 'ONE_OFF'];
+export const BILLING_CYCLES: BillingCycle[] = ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY', 'MULTI_YEAR', 'ONE_OFF', 'FREE'];
+export const BILLING_REGIONS: BillingRegion[] = ['AUSTRALIA', 'INDIA', 'NEW_ZEALAND', 'SRI_LANKA', 'USA', 'OTHER'];
+export const MFA_METHODS: MfaMethod[] = ['MICROSOFT_AUTHENTICATOR', 'GOOGLE_AUTHENTICATOR', 'SMS_OTP', 'EMAIL_OTP', 'SECURITY_KEY', 'PASSKEY', 'OTHER', 'NOT_ENABLED'];
+export const RENEWAL_DECISIONS: RenewalDecision[] = ['PENDING_REVIEW', 'RENEW', 'DO_NOT_RENEW', 'UPGRADE', 'DOWNGRADE', 'REPLACE'];
 export const LICENCE_STATUSES: LicenceStatus[] = ['ACTIVE', 'TRIAL', 'CANCELLED'];
 export const EXPENSE_CATEGORIES: ExpenseCategory[] = ['SOFTWARE', 'HARDWARE', 'RECRUITMENT', 'MARKETING', 'TRAVEL', 'TRAINING', 'OFFICE', 'OTHER'];
 
@@ -74,17 +83,25 @@ export interface AudRate {
 }
 
 /**
- * Mirrors FinanceDtos.LicenceDto. Seats used, free and utilisation, under-use, annual costs (and their AUD at today's
- * rate) and days to renewal are computed by the server on today's business date.
+ * Mirrors FinanceDtos.LicenceDto. Seats used (the larger of the users entered and assigned), free and utilisation,
+ * under-use, the total and annual costs (and their AUD at today's rate) and days to renewal are computed by the server
+ * on today's business date. The password never comes with it: `hasPassword` says whether one is saved.
  */
 export interface Licence {
   id: number;
   name: string;
+  businessPurpose: string | null;
+  planName: string | null;
+  billingRegion: BillingRegion | null;
   vendorId: number | null;
   vendor: VendorRef | null;
   owner: UserSummary | null;
   department: DepartmentSummary | null;
+  registeredEmail: string | null;
+  registeredPhone: string | null;
+  mfaMethod: MfaMethod | null;
   seatsPaid: number | null;
+  totalUsers: number | null;
   seatsUsed: number;
   seatsFree: number | null;
   utilisationPercent: number | null;
@@ -92,7 +109,10 @@ export interface Licence {
   overAssigned: boolean;
   assignedUsers: UserSummary[];
   billingCycle: BillingCycle;
+  costPerLicence: number | null;
   cost: number | null;
+  /** The cost as entered, or cost per licence × licences; 0 for free tools. */
+  totalCost: number | null;
   currency: string;
   annualCost: number | null;
   annualCostAud: number | null;
@@ -100,27 +120,53 @@ export interface Licence {
   startDate: string | null;
   renewalDate: string | null;
   daysUntilRenewal: number | null;
+  autoRenewal: boolean;
+  renewalDecision: RenewalDecision;
+  portalUrl: string | null;
+  loginEmail: string | null;
+  hasPassword: boolean;
+  billingEmail: string | null;
   paymentMethod: string | null;
   cardLast4: string | null;
   status: LicenceStatus;
   notes: string | null;
+  /** Tools & Licences: whether the viewer may change it (always false from the Finance Tracker's API). */
+  canEdit: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;
 }
 
-/** Mirrors FinanceDtos.SaveLicence. `assignedUserIds` replaces the assigned users. */
+/**
+ * Mirrors FinanceDtos.SaveLicence. `assignedUserIds` replaces the assigned users. `password` replaces the saved one
+ * (empty or absent keeps it); `clearPassword` removes it.
+ */
 export interface SaveLicenceInput {
   name: string;
+  businessPurpose: string | null;
+  planName: string | null;
+  billingRegion: BillingRegion | null;
   vendorId: number | null;
   ownerId: number | null;
   departmentId: number | null;
+  registeredEmail: string | null;
+  registeredPhone: string | null;
+  mfaMethod: MfaMethod | null;
   seatsPaid: number | null;
+  totalUsers: number | null;
   billingCycle: BillingCycle;
+  costPerLicence: number | null;
   cost: number | null;
   currency: string;
   startDate: string | null;
   renewalDate: string | null;
+  autoRenewal: boolean;
+  renewalDecision: RenewalDecision;
+  portalUrl: string | null;
+  loginEmail: string | null;
+  password?: string | null;
+  clearPassword?: boolean;
+  billingEmail: string | null;
   paymentMethod: string | null;
   cardLast4: string | null;
   status: LicenceStatus;
@@ -490,10 +536,12 @@ export function useExchangeRates(query: RateQuery) {
 }
 
 /** The rate in force today for each currency that has one. */
-export function useCurrentRates() {
+/** @param enabled false where the user may not open the Finance Tracker (the API answers 403). */
+export function useCurrentRates(enabled = true) {
   return useQuery({
     queryKey: financeKeys.currentRates(),
     queryFn: async () => (await api.get<ExchangeRate[]>(`${BASE}/exchange-rates/current`)).data,
+    enabled,
   });
 }
 

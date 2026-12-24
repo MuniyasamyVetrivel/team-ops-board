@@ -39,7 +39,7 @@ public enum SettingDefinition {
 	UPLOAD_MAX_SIZE_MB(AppSettingsService.UPLOAD_MAX_SIZE_MB, "Files", "Maximum upload size", "MB", ValueType.INTEGER, 1,
 			-1),
 
-	/** One of the {@code SettingChoices} the Finance Tracker lists: INR, AUD, USD and the exchange rate currencies. */
+	/** One of the {@code SettingChoices} the Finance Tracker lists: the standard currencies and the exchange rate ones. */
 	FINANCE_DEFAULT_CURRENCY(AppSettingsService.FINANCE_DEFAULT_CURRENCY, "Finance", "Default currency", "",
 			ValueType.CHOICE, 0, 0);
 

@@ -67,16 +67,46 @@ public final class LicenceRules {
 		return seatsPaid != null && seatsUsed > seatsPaid;
 	}
 
-	/** The cost per year in the licence's currency: 12 × monthly, or yearly; null for a one-off or without a cost. */
+	/**
+	 * The cost per year in the licence's currency from its cost per billing cycle: × 12 monthly, × 4 quarterly, × 2
+	 * half-yearly, as is yearly, zero when free; null for multi-year and one-time purchases, or without a cost.
+	 */
 	public static BigDecimal annualCost(BigDecimal cost, BillingCycle cycle) {
+		if (cycle == BillingCycle.FREE) {
+			return BigDecimal.ZERO.setScale(2);
+		}
 		if (cost == null) {
 			return null;
 		}
 		return switch (cycle) {
 			case MONTHLY -> cost.multiply(MONTHS).setScale(2, RoundingMode.HALF_UP);
+			case QUARTERLY -> cost.multiply(BigDecimal.valueOf(4)).setScale(2, RoundingMode.HALF_UP);
+			case HALF_YEARLY -> cost.multiply(BigDecimal.TWO).setScale(2, RoundingMode.HALF_UP);
 			case YEARLY -> cost.setScale(2, RoundingMode.HALF_UP);
-			case ONE_OFF -> null;
+			case MULTI_YEAR, ONE_OFF, FREE -> null;
 		};
+	}
+
+	/**
+	 * The total subscription cost per billing cycle: as entered, otherwise cost per licence × total licences; zero
+	 * when free; null when neither is known.
+	 */
+	public static BigDecimal totalCost(BigDecimal cost, BigDecimal costPerLicence, Integer licences, BillingCycle cycle) {
+		if (cycle == BillingCycle.FREE) {
+			return BigDecimal.ZERO.setScale(2);
+		}
+		if (cost != null) {
+			return cost;
+		}
+		if (costPerLicence == null || licences == null) {
+			return null;
+		}
+		return costPerLicence.multiply(BigDecimal.valueOf(licences)).setScale(2, RoundingMode.HALF_UP);
+	}
+
+	/** Users of the tool: the larger of the users entered and the users assigned in the Finance Tracker. */
+	public static int usersInUse(Integer totalUsers, int assigned) {
+		return Math.max(totalUsers == null ? 0 : totalUsers, assigned);
 	}
 
 	/** Days from today to the renewal while it is today or later and the licence is not cancelled; null otherwise. */

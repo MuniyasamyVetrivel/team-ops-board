@@ -116,9 +116,10 @@ npm run dev
 | `TASK_REMINDER_CRON` | `0 0 8 * * *` | Daily task due-soon and overdue reminders (in `APP_TIME_ZONE`) |
 | `MARKETING_ACTIVITY_CRON` | `0 10 0 * * *` | Daily job that creates recurring marketing occurrences and their tasks |
 | `CELEBRATION_REMINDER_CRON` | `0 0 8 * * *` | Daily birthday, work anniversary, important day and event reminders |
-| `BENCH_REMINDER_CRON`, `VENDOR_REMINDER_CRON`, `FINANCE_REMINDER_CRON` | `0 15 8 * * *`, `0 20 8 * * *`, `0 25 8 * * *` | Daily roll-off (30/14 days), contract renewal (30/7) and licence renewal (30/7) reminders, to holders of the tool's view permission |
+| `BENCH_REMINDER_CRON`, `VENDOR_REMINDER_CRON`, `FINANCE_REMINDER_CRON` | `0 15 8 * * *`, `0 20 8 * * *`, `0 25 8 * * *` | Daily roll-off (30/14 days), contract renewal (30/7) and licence renewal (30/7) reminders, to holders of the tool's view permission (licence renewals also to the managers of the tool's department) |
 | `RECYCLE_BIN_PURGE_CRON` | `0 30 2 * * *` | Daily permanent delete of recycle bin items older than the retention setting (default 90 days) |
 | `BACKUP_ENABLED`, `BACKUP_CRON`, `BACKUP_ENCRYPTION_KEY`, `MYSQLDUMP_PATH`, `BACKUP_TARGET`, `BACKUP_LOCAL_PATH`, `BACKUP_S3_*`, `BACKUP_SECONDARY_*`, `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY`, `BACKUP_MAX_AGE_HOURS`, `BACKUP_WORK_DIR` | see `.env.example` | Nightly encrypted backup and its copies, retention and the health alert ([docs/backup-and-restore.md](docs/backup-and-restore.md)) |
+| `TOOLS_SECRET_KEY` | — | Base64 of 32 random bytes (`openssl rand -base64 32`). Encrypts the tool passwords saved in Tools & Licences; without it passwords can't be saved or shown. Keep it with the backup key: a restore needs the same key |
 | `COMPANY_NAME` | `Tritusa` | Shown on work anniversaries ("5 years at Tritusa") |
 | `SERVER_PORT` | 8080 | HTTP port |
 | `SERVER_FORWARD_HEADERS_STRATEGY` | — | `native` behind a reverse proxy (see Deployment) |

@@ -94,6 +94,7 @@ services:
       VENDOR_REMINDER_CRON: ${VENDOR_REMINDER_CRON:-0 20 8 * * *}
       FINANCE_REMINDER_CRON: ${FINANCE_REMINDER_CRON:-0 25 8 * * *}
       RECYCLE_BIN_PURGE_CRON: ${RECYCLE_BIN_PURGE_CRON:-0 30 2 * * *}
+      TOOLS_SECRET_KEY: ${TOOLS_SECRET_KEY:?set TOOLS_SECRET_KEY in .env.prod}
       # Backups: first copy on the local "backups" volume, second copy in a Lightsail object storage bucket.
       BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
       BACKUP_CRON: ${BACKUP_CRON:-0 0 2 * * *}

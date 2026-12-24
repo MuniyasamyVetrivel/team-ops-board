@@ -62,6 +62,17 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
 	@Query("select distinct u from User u join u.roles r where r.code = :roleCode and u.status = :status")
 	List<User> findByRoleAndStatus(@Param("roleCode") String roleCode, @Param("status") UserStatus status);
 
+	/**
+	 * Active department managers who manage the department (as in {@code AccessScopeService}): holders of the
+	 * DEPARTMENT_MANAGER role whose primary department it is, who are its manager, or who are a MANAGER member.
+	 */
+	@Query("select distinct u from User u join u.roles r where u.status = :status and r.code = :roleCode and "
+			+ "(u.department.id = :departmentId or exists (select 1 from Department d where d.id = :departmentId "
+			+ "and d.manager = u) or exists (select 1 from DepartmentMember m where m.department.id = :departmentId "
+			+ "and m.user = u and m.memberRole = com.teamops.department.entity.DepartmentMemberRole.MANAGER))")
+	List<User> findActiveManagersOf(@Param("departmentId") Long departmentId, @Param("roleCode") String roleCode,
+			@Param("status") UserStatus status);
+
 	/** Active users holding a permission through a role, their department or a direct grant, by name. */
 	@Query("select u from User u where u.status = :status and (exists (select 1 from Role r join r.permissions p "
 			+ "where r member of u.roles and p.code = :permission) or exists (select 1 from Permission gp "

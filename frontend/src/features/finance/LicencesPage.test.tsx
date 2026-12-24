@@ -58,29 +58,29 @@ describe('LicencesPage', () => {
   it('opens a licence from the URL with its assigned users', async () => {
     renderLicences({ path: '/tools/finance/licences?licence=7' });
 
-    const seats = await screen.findByRole('region', { name: 'Seats' });
-    expect(within(seats).getByText('4 seats free')).toBeInTheDocument();
+    const seats = await screen.findByRole('region', { name: 'Licences' });
+    expect(within(seats).getByText('4 licences free')).toBeInTheDocument();
     expect(within(within(seats).getByRole('list', { name: 'Assigned users' })).getByText('Arjun Rao')).toBeInTheDocument();
     expect(screen.getByText('Corporate Amex ···· 4242')).toBeInTheDocument();
     expect(screen.getByText(/at 1\.5 \(from/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Edit licence' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
   });
 
   it('adds a licence in the default currency and refuses a card number as the payment method', async () => {
     const { saved } = renderLicences();
     await userEvent.click(await screen.findByRole('button', { name: 'New licence' }));
 
-    const name = await screen.findByLabelText(/^Name/);
+    const name = await screen.findByLabelText(/^Tool or software name/);
     expect(screen.getByLabelText(/^Currency/)).toHaveValue('INR');
     await userEvent.type(name, 'Slack');
     await userEvent.type(screen.getByLabelText(/^Payment method/), 'Visa 4111 1111 1111 1111');
-    await userEvent.click(screen.getByRole('button', { name: 'Add licence' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add tool' }));
     expect(await screen.findByText(/Never enter a card number/)).toBeInTheDocument();
     expect(saved).toHaveLength(0);
 
     await userEvent.clear(screen.getByLabelText(/^Payment method/));
     await userEvent.type(screen.getByLabelText(/^Payment method/), 'Corporate Visa');
-    await userEvent.click(screen.getByRole('button', { name: 'Add licence' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add tool' }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ name: 'Slack', currency: 'INR', paymentMethod: 'Corporate Visa', billingCycle: 'MONTHLY', status: 'ACTIVE', assignedUserIds: [] });
   });

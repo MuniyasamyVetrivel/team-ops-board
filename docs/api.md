@@ -490,7 +490,7 @@ budget figure are computed. Exchange rates are to AUD; a conversion without a ra
 |---|---|---|---|
 | GET | `/context` | `FINANCE_VIEW` | `today` (business calendar), `baseCurrency` (AUD), `defaultCurrency` (the `finance.defaultCurrency` setting) and the `currencies` the forms offer |
 | GET | `/dashboard` | `FINANCE_VIEW` | One month (this month unless `year` and `month`): spend and its change on the month before, 12-month trend, spend by department and category, budgets, renewals in 30 days, under-used licences, annualised licence cost and `licencesWithoutRate` |
-| GET, POST | `/licences` | `FINANCE_VIEW` / `FINANCE_EDIT` | List (`search`, `vendorId`, `departmentId`, `status`, `billingCycle`, `renewalWithinDays`; sort `name`, `vendor`, `renewal`, `cost`, `seats`, `updated`) and create; names are unique, assignees are a set of user ids. A payment label with a run of more than 4 digits is refused |
+| GET, POST | `/licences` | `FINANCE_VIEW` / `FINANCE_EDIT` | List (`search`, `vendorId`, `departmentId`, `status`, `billingCycle`, `renewalWithinDays`; sort `name`, `vendor`, `renewal`, `cost`, `seats`, `updated`) and create; names are unique per department, assignees are a set of user ids. A payment label with a run of more than 4 digits is refused. The password is never returned (`hasPassword`); it is revealed only through Tools & Licences |
 | GET | `/licences/export` | `FINANCE_VIEW` | CSV in the import's columns |
 | GET, PUT, DELETE | `/licences/{id}` | `FINANCE_VIEW` / `FINANCE_EDIT` | Detail, update, delete |
 | GET, POST | `/expenses` | `FINANCE_VIEW` / `FINANCE_EDIT` | List (`search`, `category`, `departmentId`, `vendorId`, `approvalId`, `from`, `to`; sort `date`, `amount` (AUD), `category`, `updated`) and create. Each stores the AUD rate, its date and the AUD amount; the rate is taken again only when the date or currency changes |
@@ -506,6 +506,27 @@ budget figure are computed. Exchange rates are to AUD; a conversion without a ra
 | GET | `/exchange-rates/export` | `FINANCE_VIEW` | CSV in the import's columns |
 | GET, PUT, DELETE | `/exchange-rates/{id}` | `FINANCE_VIEW` / `FINANCE_EDIT` | Detail, update, delete |
 | GET, POST | `/imports`, `/imports/{type}/template`, `/preview`, `/commit` | `FINANCE_VIEW` and `FINANCE_EDIT` | CSV imports `licences` and `exchange-rates` |
+
+### Tools & Licences: `/api/tools-licences` (every signed-in user)
+
+The Finance Tracker's licences, for every department, with no module switch. `ToolAccess` scopes them: everyone sees
+their primary department's tools; department managers also see the departments they manage and add, change and delete
+their tools; Super Admins and `FINANCE_VIEW` holders see every department, Super Admins and `FINANCE_EDIT` holders
+change them all. A tool the user may not see is 404 (`LICENCE_NOT_FOUND`); one they see but may not change is 403
+(`TOOL_EDIT_FORBIDDEN`). A department is required (400 `DEPARTMENT_REQUIRED`). Each tool carries `canEdit`.
+
+Users in use are the larger of `totalUsers` and the assigned users; the total cost is `cost`, or `costPerLicence` ×
+licences when empty (0 for FREE). The login password is stored encrypted with `TOOLS_SECRET_KEY` (AES-256-GCM); it is
+never in a response, export, history entry, search or "Export all data". Saving sends `password` to replace it (empty
+keeps it) or `clearPassword: true`; without the key that is 503 `TOOLS_SECRET_KEY_MISSING`.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/context` | `today`, `baseCurrency`, `defaultCurrency`, `currencies`, the `departments` the user may add tools to, `canCreate`, `seesAllDepartments` and `passwordsAvailable` |
+| GET, POST | `/` | List (`search` in name, plan, purpose, vendor and payment label; `departmentId`, `status`, `billingCycle`, `billingRegion`, `renewalDecision`, `autoRenewal`, `renewalWithinDays`; sort `name`, `department`, `renewal`, `cost`, `decision`, `updated`) and create |
+| GET | `/export` | CSV in the licence import's columns, never passwords |
+| GET, PUT, DELETE | `/{id}` | Detail, update, delete (recycle bin) |
+| POST | `/{id}/password` | The saved password, for the tool's editors only; audited (`LICENCE_PASSWORD_REVEALED`), `Cache-Control: no-store`; 404 `NO_TOOL_PASSWORD` when none is saved |
 
 ## Digital Marketing
 

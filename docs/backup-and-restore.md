@@ -106,6 +106,10 @@ Without `BACKUP_ENCRYPTION_KEY` no backup can be restored. Keep a copy **outside
 printed in the safe). Never commit it. To generate one: `openssl rand -base64 32`. Changing the key does not re-encrypt
 old backups: keep the old key until the last backup made with it has aged out (12 months).
 
+Tool passwords saved in Tools & Licences are a second layer: the database holds them encrypted with
+`TOOLS_SECRET_KEY`, so a backup (and "Export all data", which leaves finance tables out) never contains them in plain
+text. A restored database shows those passwords only with the same `TOOLS_SECRET_KEY`: keep it with the backup key.
+
 ## Restoring
 
 You need a JDK 21 (`java`) and the MySQL client (`mysql`). The scripts verify the checksum, decrypt, create the

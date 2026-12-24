@@ -7,14 +7,18 @@ import java.util.List;
 
 import com.teamops.department.dto.DepartmentSummary;
 import com.teamops.finance.entity.BillingCycle;
+import com.teamops.finance.entity.BillingRegion;
 import com.teamops.finance.entity.ExpenseCategory;
 import com.teamops.finance.entity.LicenceStatus;
+import com.teamops.finance.entity.MfaMethod;
+import com.teamops.finance.entity.RenewalDecision;
 import com.teamops.user.dto.UserSummary;
 import com.teamops.vendor.dto.VendorDtos.VendorRef;
 
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -70,39 +74,77 @@ public final class FinanceDtos {
 	/**
 	 * Computed on today's business date, never stored:
 	 * @param vendorId the vendor even while it is in the recycle bin ({@code vendor} is then null)
-	 * @param seatsUsed the assigned users
+	 * @param seatsUsed users of the tool: the larger of {@code totalUsers} and the assigned users
 	 * @param seatsFree paid seats not assigned yet; null without paid seats
 	 * @param utilisationPercent seats used ÷ seats paid × 100; null without paid seats
 	 * @param underUsed below 70% of the paid seats, while not cancelled
-	 * @param annualCost the cost per year in {@code currency} (12 × monthly, or yearly); null for one-off
+	 * @param totalCost the total subscription cost per cycle: {@code cost} as entered, else cost per licence × seats
+	 * @param annualCost {@code totalCost} per year in {@code currency}; null for multi-year and one-time purchases
+	 * @param hasPassword whether a login password is saved (the password itself is only revealed on request)
+	 * @param canEdit whether the viewer may change the licence (filled in by the Tools &amp; Licences API)
 	 * @param annualCostAud {@code annualCost} in AUD at today's rate; null without a rate for the currency
 	 * @param audRate the rate used; null without one
 	 * @param daysUntilRenewal while the renewal is today or later and the licence is not cancelled
 	 */
-	public record LicenceDto(Long id, String name, Long vendorId, VendorRef vendor, UserSummary owner,
-			DepartmentSummary department, Integer seatsPaid, int seatsUsed, Integer seatsFree,
-			BigDecimal utilisationPercent, boolean underUsed, boolean overAssigned, List<UserSummary> assignedUsers,
-			BillingCycle billingCycle, BigDecimal cost, String currency, BigDecimal annualCost, BigDecimal annualCostAud,
-			AudRate audRate, LocalDate startDate, LocalDate renewalDate, Long daysUntilRenewal, String paymentMethod,
-			String cardLast4, LicenceStatus status, String notes, Integer version, Instant createdAt, Instant updatedAt) {
+	public record LicenceDto(Long id, String name, String businessPurpose, String planName,
+			BillingRegion billingRegion, Long vendorId, VendorRef vendor, UserSummary owner, DepartmentSummary department,
+			String registeredEmail, String registeredPhone, MfaMethod mfaMethod, Integer seatsPaid, Integer totalUsers,
+			int seatsUsed, Integer seatsFree, BigDecimal utilisationPercent, boolean underUsed, boolean overAssigned,
+			List<UserSummary> assignedUsers, BillingCycle billingCycle, BigDecimal costPerLicence, BigDecimal cost,
+			BigDecimal totalCost, String currency, BigDecimal annualCost, BigDecimal annualCostAud, AudRate audRate,
+			LocalDate startDate, LocalDate renewalDate, Long daysUntilRenewal, boolean autoRenewal,
+			RenewalDecision renewalDecision, String portalUrl, String loginEmail, boolean hasPassword,
+			String billingEmail, String paymentMethod, String cardLast4, LicenceStatus status, String notes,
+			boolean canEdit, Integer version, Instant createdAt, Instant updatedAt) {
+
+		public LicenceDto withCanEdit(boolean editable) {
+			return new LicenceDto(id, name, businessPurpose, planName, billingRegion, vendorId, vendor, owner, department,
+					registeredEmail, registeredPhone, mfaMethod, seatsPaid, totalUsers, seatsUsed, seatsFree,
+					utilisationPercent, underUsed, overAssigned, assignedUsers, billingCycle, costPerLicence, cost,
+					totalCost, currency, annualCost, annualCostAud, audRate, startDate, renewalDate, daysUntilRenewal,
+					autoRenewal, renewalDecision, portalUrl, loginEmail, hasPassword, billingEmail, paymentMethod,
+					cardLast4, status, notes, editable, version, createdAt, updatedAt);
+		}
 
 	}
 
 	/**
-	 * {@code assignedUserIds} replaces the licence's assigned users (each a seat used). {@code currency} defaults to
-	 * INR and {@code status} to ACTIVE; {@code version} is required for an update.
+	 * {@code assignedUserIds} replaces the licence's assigned users. {@code currency} defaults to the finance default
+	 * currency, {@code status} to ACTIVE and {@code renewalDecision} to PENDING_REVIEW; {@code version} is required for
+	 * an update. {@code password}: null keeps the saved one, text replaces it; {@code clearPassword} removes it.
 	 */
-	public record SaveLicence(@NotBlank @Size(max = 200) String name, Long vendorId, Long ownerId, Long departmentId,
-			@Min(0) @Max(100_000) Integer seatsPaid, @NotNull BillingCycle billingCycle,
+	public record SaveLicence(@NotBlank @Size(max = 200) String name, @Size(max = 5000) String businessPurpose,
+			@Size(max = 200) String planName, BillingRegion billingRegion, Long vendorId, Long ownerId, Long departmentId,
+			@Email @Size(max = 255) String registeredEmail, @Size(max = 50) String registeredPhone, MfaMethod mfaMethod,
+			@Min(0) @Max(100_000) Integer seatsPaid, @Min(0) @Max(1_000_000) Integer totalUsers,
+			@NotNull BillingCycle billingCycle,
+			@DecimalMin("0.00") @Digits(integer = 12, fraction = 2) BigDecimal costPerLicence,
 			@DecimalMin("0.00") @Digits(integer = 12, fraction = 2) BigDecimal cost,
 			@Pattern(regexp = "[A-Za-z]{3}", message = "must be a three-letter currency code") String currency,
-			LocalDate startDate, LocalDate renewalDate, @Size(max = 60) String paymentMethod,
+			LocalDate startDate, LocalDate renewalDate, Boolean autoRenewal, RenewalDecision renewalDecision,
+			@Size(max = 500) String portalUrl, @Size(max = 255) String loginEmail,
+			@Size(max = 500) String password, Boolean clearPassword, @Email @Size(max = 255) String billingEmail,
+			@Size(max = 60) String paymentMethod,
 			@Pattern(regexp = "\\d{4}", message = "must be exactly the last 4 digits") String cardLast4,
 			LicenceStatus status, @Size(max = MAX_ASSIGNED_USERS) List<@NotNull Long> assignedUserIds,
 			@Size(max = 5000) String notes, Integer version) {
 
+		/** The Finance Tracker's original fields only; the rest stay empty. */
+		public SaveLicence(String name, Long vendorId, Long ownerId, Long departmentId, Integer seatsPaid,
+				BillingCycle billingCycle, BigDecimal cost, String currency, LocalDate startDate, LocalDate renewalDate,
+				String paymentMethod, String cardLast4, LicenceStatus status, List<Long> assignedUserIds, String notes,
+				Integer version) {
+			this(name, null, null, null, vendorId, ownerId, departmentId, null, null, null, seatsPaid, null, billingCycle,
+					null, cost, currency, startDate, renewalDate, null, null, null, null, null, null, null, paymentMethod,
+					cardLast4, status, assignedUserIds, notes, version);
+		}
+
 	}
 
+	/** A revealed tool password (audited). */
+	public record RevealedPassword(String password) {
+
+	}
 
 	// --- expenses ---------------------------------------------------------------------------------------------
 

@@ -70,6 +70,7 @@ change is a new migration. See [architecture.md](architecture.md) for how the ap
 | V44 leads_detailed_sources | Leads per docs/leads-feature: `record_type` (INDIVIDUAL/COMPANY, `name` now nullable, check that an individual has a name and a company-only lead a company), designation, LinkedIn, company website and LinkedIn page, country, `received_time`, `source` renamed `source_type` (detailed source; old values mapped: ORGANIC → GOOGLE_ORGANIC_SEARCH, EMAIL → EMAIL_CAMPAIGN, LINKEDIN → LINKEDIN_CAMPAIGN, WEBSITE → WEBSITE_FORM_SUBMISSION), the per-source detail columns, `follow_up_status` (default NOT_STARTED), `last_contacted_at`, `sales_update` (S-Team); index `(follow_up_status, lead_date)`. Only adds columns and converts values |
 | V45 web_development_marketing_access | Gives the Web Development department (`WEBDEV`) the same department permissions as Digital Marketing (all marketing permissions and `CELEBRATIONS_EDIT`) |
 | V46 lead_types_and_report_fields | `marketing_leads.lead_type` (PROSPECTIVE, PROMOTIONAL_ENQUIRY, JOB_ENQUIRY; existing leads become PROSPECTIVE), `location`, `industry`, `company_size`, `company_location`, `traffic_source`, `email_engagement` (OPENED/CLICKED); index `(lead_type, lead_date)`. Only adds columns |
+| V47 tools_and_licences_tracker | Tools & Licences on `finance_licences`: `business_purpose`, `plan_name`, `billing_region`, `registered_email`, `registered_phone`, `mfa_method`, `total_users`, `cost_per_licence`, `auto_renewal` (default off), `renewal_decision` (default PENDING_REVIEW), `portal_url`, `login_email`, `login_password` (AES-256-GCM ciphertext, `TOOLS_SECRET_KEY`), `billing_email`. The name is now unique per department (`uk_finance_licences_department_name`). Billing cycles gain QUARTERLY, HALF_YEARLY, MULTI_YEAR and FREE (a VARCHAR, so no data change) |
 
 Never edit an applied migration; add `V{n+1}__description.sql` instead, in the phase that first needs it.
 
@@ -150,7 +151,7 @@ them carry `deleted_at`/`deleted_by`.
 | `bench_allocations` | Consultant on an engagement: role, dates, allocation %, billable | Recycle bin |
 | `vendors`, `vendor_contacts` | Vendors (unique name, category, status, rating) and their contacts | Unique `name`; recycle bin (vendors) |
 | `vendor_contracts`, `vendor_contract_documents` | Contracts (dates, value and currency, renewal, auto-renew, notice) and their files | Unique `(vendor_id, title)`; unique `file_id`; recycle bin (contracts) |
-| `finance_licences`, `finance_licence_assignments` | Tools and licences, and the users assigned to them (seats used) | Unique `name`; unique `(licence_id, user_id)`; recycle bin (licences) |
+| `finance_licences`, `finance_licence_assignments` | Tools and licences (also Tools & Licences for every department), and the users assigned to them | Unique `(department_id, name)`; unique `(licence_id, user_id)`; recycle bin (licences); `login_password` holds only ciphertext |
 | `finance_exchange_rates` | Rate to AUD per currency from a date | Unique `(currency, effective_from)`; recycle bin |
 | `finance_expenses` | Expenses with GST, the AUD rate, rate date and AUD amount taken at the time, receipt, optional approval | Unique `receipt_file_id`; recycle bin |
 | `finance_budgets` | AUD budget per department and month | Unique `(department_id, budget_year, budget_month)`; recycle bin |

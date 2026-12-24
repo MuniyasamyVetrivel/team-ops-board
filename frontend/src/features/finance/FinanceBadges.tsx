@@ -4,11 +4,23 @@ import { Badge } from '@/components/ui/badge';
 import { ToolErrorState } from '@/features/modules/ToolErrorState';
 import { cn } from '@/lib/utils';
 
-import type { Licence, LicenceStatus } from './api';
-import { formatPercent, LICENCE_STATUS_META, licenceRenewalLabel, renewalTone, seatsLabel } from './finance-meta';
+import type { Licence, LicenceStatus, RenewalDecision } from './api';
+import { DECISION_META, formatPercent, LICENCE_STATUS_META, licenceRenewalLabel, renewalTone, seatsLabel } from './finance-meta';
 
 export function LicenceStatusBadge({ status }: { status: LicenceStatus }) {
   const meta = LICENCE_STATUS_META[status];
+  const Icon = meta.icon;
+  return (
+    <Badge tone={meta.tone}>
+      <Icon aria-hidden />
+      {meta.label}
+    </Badge>
+  );
+}
+
+/** The team's renewal decision, with its label and icon. */
+export function RenewalDecisionBadge({ decision }: { decision: RenewalDecision }) {
+  const meta = DECISION_META[decision];
   const Icon = meta.icon;
   return (
     <Badge tone={meta.tone}>
@@ -60,7 +72,7 @@ export function SeatUsage({ licence, className }: { licence: Pick<Licence, 'seat
       {(licence.underUsed || licence.overAssigned) && (
         <Badge tone={licence.overAssigned ? 'danger' : 'warning'}>
           <TrendingDown aria-hidden />
-          {licence.overAssigned ? 'More users than seats' : 'Under-used'}
+          {licence.overAssigned ? 'More users than licences' : 'Under-used'}
         </Badge>
       )}
     </div>

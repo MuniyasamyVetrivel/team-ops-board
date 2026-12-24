@@ -11,6 +11,7 @@ import {
   FileText,
   FolderKanban,
   Gauge,
+  KeyRound,
   LayoutDashboard,
   LifeBuoy,
   Link2,
@@ -103,6 +104,8 @@ export const NAVIGATION: NavSection[] = [
       { label: 'Announcements', path: '/announcements', icon: Megaphone, permission: 'DASHBOARD_VIEW', description: 'Company and department announcements.' },
       { label: 'Knowledge Base', path: '/knowledge-base', icon: BookOpen, permission: 'KB_VIEW', description: 'SOPs, FAQs and how-to articles.' },
       { label: 'Documents', path: '/documents', icon: FileText, permission: 'DOCUMENT_VIEW', description: 'Versioned department documents.' },
+      // For everyone: the server shows each person their department's tools (ToolAccess); managers edit them.
+      { label: 'Tools & Licences', path: '/tools-licences', icon: KeyRound, description: 'Your department’s software, accounts, licences and renewals.' },
       { label: 'Team', path: '/team', icon: Users, permission: 'TEAM_VIEW', description: 'Team directory and employee profiles.' },
     ],
   },

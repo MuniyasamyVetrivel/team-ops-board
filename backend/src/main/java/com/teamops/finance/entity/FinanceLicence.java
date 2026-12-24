@@ -46,6 +46,17 @@ public class FinanceLicence extends SoftDeletableEntity {
 	@Column(name = "name", nullable = false, length = 200)
 	private String name;
 
+	@Column(name = "business_purpose", columnDefinition = "text")
+	private String businessPurpose;
+
+	@Column(name = "plan_name", length = 200)
+	private String planName;
+
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(name = "billing_region", length = 16)
+	private BillingRegion billingRegion;
+
 	/** Written through this column, so saving never clears it while the vendor is in the recycle bin. */
 	@Column(name = "vendor_id")
 	private Long vendorId;
@@ -64,14 +75,34 @@ public class FinanceLicence extends SoftDeletableEntity {
 	@JoinColumn(name = "department_id")
 	private Department department;
 
+	@Column(name = "registered_email", length = 255)
+	private String registeredEmail;
+
+	@Column(name = "registered_phone", length = 50)
+	private String registeredPhone;
+
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(name = "mfa_method", length = 32)
+	private MfaMethod mfaMethod;
+
 	@Column(name = "seats_paid")
 	private Integer seatsPaid;
+
+	/** People using the tool, as entered (they need not be users of this app). */
+	@Column(name = "total_users")
+	private Integer totalUsers;
 
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(name = "billing_cycle", nullable = false, length = 16)
 	private BillingCycle billingCycle;
 
+	@AuditFinance
+	@Column(name = "cost_per_licence", precision = 14, scale = 2)
+	private BigDecimal costPerLicence;
+
+	/** The total subscription cost per billing cycle, as entered; see {@code LicenceRules.totalCost}. */
 	@AuditFinance
 	@Column(name = "cost", precision = 14, scale = 2)
 	private BigDecimal cost;
@@ -84,6 +115,30 @@ public class FinanceLicence extends SoftDeletableEntity {
 
 	@Column(name = "renewal_date")
 	private LocalDate renewalDate;
+
+	@Column(name = "auto_renewal", nullable = false)
+	private boolean autoRenewal;
+
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(name = "renewal_decision", nullable = false, length = 16)
+	private RenewalDecision renewalDecision = RenewalDecision.PENDING_REVIEW;
+
+	@Column(name = "portal_url", length = 500)
+	private String portalUrl;
+
+	@Column(name = "login_email", length = 255)
+	private String loginEmail;
+
+	/**
+	 * The tool's password, encrypted by {@code ToolSecrets} (never plain text). Never sent with the licence, exported
+	 * or searched; read only through the audited reveal. History records only that it changed.
+	 */
+	@Column(name = "login_password", length = 1024)
+	private String loginPassword;
+
+	@Column(name = "billing_email", length = 255)
+	private String billingEmail;
 
 	/** A label such as "Corporate Amex"; never a card number ({@code LicenceRules.checkPaymentMethod}). */
 	@Column(name = "payment_method", length = 60)

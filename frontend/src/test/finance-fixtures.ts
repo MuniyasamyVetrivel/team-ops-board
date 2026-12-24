@@ -14,15 +14,23 @@ export function financeContext(overrides: Partial<FinanceContext> = {}): Finance
   return { today: '2026-10-19', baseCurrency: 'AUD', defaultCurrency: 'INR', currencies: ['INR', 'AUD', 'USD', 'SGD'], ...overrides };
 }
 
+/** A licence; its `totalCost` follows `cost` unless given, as the server computes it. */
 export function licence(overrides: Partial<Licence> = {}): Licence {
-  return {
+  const built: Licence = {
     id: 7,
     name: 'Jira Software',
+    businessPurpose: 'Sprint planning and bug tracking',
+    planName: 'Standard',
+    billingRegion: 'AUSTRALIA',
     vendorId: 5,
     vendor: { id: 5, name: 'Atlassian', status: 'ACTIVE' },
     owner: { id: 3, fullName: 'Priya Shah', email: 'priya@teamops.local', jobTitle: 'IT Lead', status: 'ACTIVE' },
     department: { id: 2, name: 'Engineering', code: 'ENG' },
+    registeredEmail: 'it@teamops.local',
+    registeredPhone: null,
+    mfaMethod: 'GOOGLE_AUTHENTICATOR',
     seatsPaid: 10,
+    totalUsers: null,
     seatsUsed: 6,
     seatsFree: 4,
     utilisationPercent: 60,
@@ -33,7 +41,9 @@ export function licence(overrides: Partial<Licence> = {}): Licence {
       { id: 4, fullName: 'Arjun Rao', email: 'arjun@teamops.local', jobTitle: 'Developer', status: 'ACTIVE' },
     ],
     billingCycle: 'MONTHLY',
+    costPerLicence: null,
     cost: 120,
+    totalCost: 120,
     currency: 'USD',
     annualCost: 1440,
     annualCostAud: 2160,
@@ -41,15 +51,23 @@ export function licence(overrides: Partial<Licence> = {}): Licence {
     startDate: '2026-01-01',
     renewalDate: '2026-11-06',
     daysUntilRenewal: 18,
+    autoRenewal: false,
+    renewalDecision: 'PENDING_REVIEW',
+    portalUrl: 'https://admin.atlassian.com',
+    loginEmail: 'it@teamops.local',
+    hasPassword: false,
+    billingEmail: null,
     paymentMethod: 'Corporate Amex',
     cardLast4: '4242',
     status: 'ACTIVE',
     notes: null,
+    canEdit: false,
     version: 2,
     createdAt: '2026-01-01T04:00:00Z',
     updatedAt: '2026-10-01T04:00:00Z',
     ...overrides,
   };
+  return 'totalCost' in overrides ? built : { ...built, totalCost: built.cost };
 }
 
 export function expense(overrides: Partial<Expense> = {}): Expense {

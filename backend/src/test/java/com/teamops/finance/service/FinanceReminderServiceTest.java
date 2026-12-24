@@ -23,10 +23,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.teamops.common.config.BusinessCalendar;
+import com.teamops.department.entity.Department;
 import com.teamops.finance.entity.BillingCycle;
 import com.teamops.finance.entity.FinanceLicence;
 import com.teamops.finance.entity.LicenceAssignment;
 import com.teamops.finance.entity.LicenceStatus;
+import com.teamops.finance.entity.RenewalDecision;
 import com.teamops.finance.repository.FinanceLicenceRepository;
 import com.teamops.module.service.ModuleAccessService;
 import com.teamops.notification.entity.NotificationType;
@@ -34,9 +36,14 @@ import com.teamops.notification.repository.NotificationRepository;
 import com.teamops.notification.service.NotificationService;
 import com.teamops.support.TestFixtures;
 import com.teamops.user.entity.User;
+import com.teamops.user.entity.UserStatus;
+import com.teamops.user.repository.UserRepository;
 import com.teamops.vendor.entity.Vendor;
 
-/** Licence renewal reminders 30 and 7 days ahead, to the Finance Tracker's recipients, once each. */
+/**
+ * Licence renewal reminders 30 and 7 days ahead, to the Finance Tracker's recipients and the managers of the tool's
+ * department, once each.
+ */
 class FinanceReminderServiceTest {
 
 	private static final LocalDate TODAY = LocalDate.of(2026, 10, 17);
@@ -49,9 +56,12 @@ class FinanceReminderServiceTest {
 
 	private final NotificationService notificationService = mock(NotificationService.class);
 
+	private final UserRepository users = mock(UserRepository.class);
+
 	private final FinanceReminderService service = new FinanceReminderService(licences, moduleAccess, notifications,
 			notificationService,
-			new BusinessCalendar(Clock.fixed(Instant.parse("2026-10-17T06:00:00Z"), ZoneOffset.UTC), "Asia/Kolkata"));
+			new BusinessCalendar(Clock.fixed(Instant.parse("2026-10-17T06:00:00Z"), ZoneOffset.UTC), "Asia/Kolkata"),
+			users);
 
 	private final User rakesh = TestFixtures.user(1L, "rakesh@teamops.local", TestFixtures.role(1L, "SUPER_ADMIN"));
 
@@ -95,8 +105,33 @@ class FinanceReminderServiceTest {
 	@Test
 	void withoutRecipientsNothingIsSent() {
 		when(moduleAccess.recipients("finance")).thenReturn(List.of());
+		when(licences.findRenewalsBetween(any(), any(), any()))
+			.thenReturn(List.of(licence(30L, "Jira Cloud", "2026-11-06", LicenceStatus.ACTIVE)));
 		assertThat(service.sendReminders()).isZero();
-		verifyNoInteractions(licences, notificationService);
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
+	void theDepartmentsManagersAreRemindedTooWithTheDecision() {
+		when(moduleAccess.recipients("finance")).thenReturn(List.of(finance));
+		Department marketing = new Department();
+		ReflectionTestUtils.setField(marketing, "id", 4L);
+		User manager = TestFixtures.user(21L, "manager@teamops.local", TestFixtures.role(2L, "DEPARTMENT_MANAGER"));
+		FinanceLicence canva = licence(32L, "Canva", "2026-10-24", LicenceStatus.ACTIVE);
+		canva.setDepartment(marketing);
+		canva.setAutoRenewal(true);
+		canva.setRenewalDecision(RenewalDecision.DOWNGRADE);
+		when(licences.findRenewalsBetween(any(), any(), any())).thenReturn(List.of(canva));
+		// The finance recipient is also a manager here: reminded once.
+		when(users.findActiveManagersOf(4L, "DEPARTMENT_MANAGER", UserStatus.ACTIVE)).thenReturn(List.of(manager, finance));
+
+		assertThat(service.sendReminders()).isEqualTo(2);
+
+		String body = "Canva renews on Saturday, 24 October 2026. 1 of 20 seats are in use. Decision: downgrade. "
+				+ "It renews automatically. Cost: AUD 9600.00 a year.";
+		verify(notificationService).notify(21L, NotificationType.LICENCE_RENEWAL, "Renewal in 7 days: Canva (Atlassian)",
+				body, "FINANCE_LICENCE", 32L, "LICENCE_RENEWAL:32:2026-10-24:7:21");
+		verify(notificationService).notify(eq(15L), any(), any(), any(), any(), any(), any());
 	}
 
 	private FinanceLicence licence(Long id, String name, String renewal, LicenceStatus status) {

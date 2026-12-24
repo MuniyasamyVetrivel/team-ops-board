@@ -1,9 +1,9 @@
-import { CircleCheck, CircleSlash, FlaskConical, type LucideIcon } from 'lucide-react';
+import { CircleArrowDown, CircleArrowUp, CircleCheck, CircleQuestionMark, CircleSlash, FlaskConical, Replace, RotateCw, type LucideIcon } from 'lucide-react';
 
 import type { BadgeProps } from '@/components/ui/badge';
 import { formatMoney } from '@/features/vendors/vendor-meta';
 
-import type { BillingCycle, ExpenseCategory, Licence, LicenceStatus } from './api';
+import type { BillingCycle, BillingRegion, ExpenseCategory, Licence, LicenceStatus, MfaMethod, RenewalDecision } from './api';
 
 type Tone = NonNullable<BadgeProps['tone']>;
 
@@ -28,8 +28,42 @@ export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
 
 export const BILLING_LABELS: Record<BillingCycle, string> = {
   MONTHLY: 'Monthly',
-  YEARLY: 'Yearly',
-  ONE_OFF: 'One-off',
+  QUARTERLY: 'Quarterly',
+  HALF_YEARLY: 'Half-yearly',
+  YEARLY: 'Annually',
+  MULTI_YEAR: 'Multi-year',
+  ONE_OFF: 'One-time purchase',
+  FREE: 'Free',
+};
+
+export const REGION_LABELS: Record<BillingRegion, string> = {
+  AUSTRALIA: 'Australia',
+  INDIA: 'India',
+  NEW_ZEALAND: 'New Zealand',
+  SRI_LANKA: 'Sri Lanka',
+  USA: 'USA',
+  OTHER: 'Other',
+};
+
+export const MFA_LABELS: Record<MfaMethod, string> = {
+  MICROSOFT_AUTHENTICATOR: 'Microsoft Authenticator',
+  GOOGLE_AUTHENTICATOR: 'Google Authenticator',
+  SMS_OTP: 'SMS OTP',
+  EMAIL_OTP: 'Email OTP',
+  SECURITY_KEY: 'Security key',
+  PASSKEY: 'Passkey',
+  OTHER: 'Other',
+  NOT_ENABLED: 'Not enabled',
+};
+
+/** Every decision is shown with its label and an icon, never by colour alone. */
+export const DECISION_META: Record<RenewalDecision, { label: string; tone: Tone; icon: LucideIcon }> = {
+  PENDING_REVIEW: { label: 'Pending review', tone: 'warning', icon: CircleQuestionMark },
+  RENEW: { label: 'Renew', tone: 'success', icon: RotateCw },
+  DO_NOT_RENEW: { label: 'Do not renew', tone: 'danger', icon: CircleSlash },
+  UPGRADE: { label: 'Upgrade', tone: 'primary', icon: CircleArrowUp },
+  DOWNGRADE: { label: 'Downgrade', tone: 'neutral', icon: CircleArrowDown },
+  REPLACE: { label: 'Replace', tone: 'neutral', icon: Replace },
 };
 
 /** Every status is shown with its label and an icon, never by colour alone. */
@@ -106,13 +140,32 @@ export function seatsLabel(licence: Pick<Licence, 'seatsUsed' | 'seatsPaid'>): s
   return `${licence.seatsUsed} of ${licence.seatsPaid} seats`;
 }
 
-/** What the billing cycle means for the cost: "AUD 120.00 / month". */
-export function costLabel(licence: Pick<Licence, 'cost' | 'currency' | 'billingCycle'>): string {
-  if (licence.cost === null) return '—';
-  const money = formatMoney(licence.cost, licence.currency);
-  if (licence.billingCycle === 'MONTHLY') return `${money} / month`;
-  if (licence.billingCycle === 'YEARLY') return `${money} / year`;
-  return `${money} once`;
+const PER_CYCLE: Record<BillingCycle, string> = {
+  MONTHLY: ' / month',
+  QUARTERLY: ' / quarter',
+  HALF_YEARLY: ' / half-year',
+  YEARLY: ' / year',
+  MULTI_YEAR: ' / term',
+  ONE_OFF: ' once',
+  FREE: '',
+};
+
+/** What the billing cycle means for the total cost (from the server): "AUD 120.00 / month"; "Free"; "—" without one. */
+export function costLabel(licence: Pick<Licence, 'totalCost' | 'currency' | 'billingCycle'>): string {
+  if (licence.billingCycle === 'FREE') return 'Free';
+  if (licence.totalCost === null) return '—';
+  return `${formatMoney(licence.totalCost, licence.currency)}${PER_CYCLE[licence.billingCycle]}`;
+}
+
+/** The cost per licence for its cycle: "AUD 12.00 / month"; null without one. */
+export function perLicenceLabel(licence: Pick<Licence, 'costPerLicence' | 'currency' | 'billingCycle'>): string | null {
+  if (licence.costPerLicence === null || licence.billingCycle === 'FREE') return null;
+  return `${formatMoney(licence.costPerLicence, licence.currency)}${PER_CYCLE[licence.billingCycle]}`;
+}
+
+/** Cycles without a yearly figure: their annual cost is null by design, not missing. */
+export function hasNoAnnualCost(cycle: BillingCycle): boolean {
+  return cycle === 'ONE_OFF' || cycle === 'MULTI_YEAR';
 }
 
 /**

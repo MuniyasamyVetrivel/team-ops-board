@@ -22,10 +22,16 @@ public interface FinanceLicenceRepository extends JpaRepository<FinanceLicence, 
 	@Query("select l from FinanceLicence l where l.id = :id")
 	Optional<FinanceLicence> findDetailedById(@Param("id") Long id);
 
-	/** Case-insensitive under the table collation, like the unique key. */
-	boolean existsByName(String name);
-
-	boolean existsByNameAndIdNot(String name, Long id);
+	/**
+	 * Another live licence of the department (or, with no department, without one) with this name: case-insensitive
+	 * under the table collation, like the unique key. {@code id} is the licence being saved, or -1 for a new one.
+	 */
+	@Query("""
+			select count(l) > 0 from FinanceLicence l
+			where l.name = :name and l.id <> :id
+			  and ((:departmentId is null and l.department is null) or l.department.id = :departmentId)
+			""")
+	boolean nameTaken(@Param("name") String name, @Param("departmentId") Long departmentId, @Param("id") Long id);
 
 	/** Live licences using a vendor (they keep it from being deleted). */
 	long countByVendorId(Long vendorId);

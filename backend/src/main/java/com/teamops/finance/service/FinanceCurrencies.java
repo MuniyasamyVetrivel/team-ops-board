@@ -15,8 +15,8 @@ import com.teamops.finance.repository.ExchangeRateRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The currencies the Finance Tracker offers: INR, AUD (the base) and USD always, then every currency in the exchange
- * rates table. They are the options of the "Default currency" setting (Admin settings → Finance), which new licences
+ * The currencies the Finance Tracker offers: INR, AUD (the base), USD, NZD, GBP, EUR and SGD always, then every
+ * currency in the exchange rates table. They are the options of the "Default currency" setting (Admin settings → Finance), which new licences
  * and expenses start with; each record may still choose its own currency.
  */
 @Component
@@ -24,7 +24,7 @@ import lombok.RequiredArgsConstructor;
 public class FinanceCurrencies implements SettingChoices {
 
 	/** Always offered, whatever the rates table holds. */
-	public static final List<String> STANDARD = List.of("INR", FinanceModule.BASE_CURRENCY, "USD");
+	public static final List<String> STANDARD = List.of("INR", FinanceModule.BASE_CURRENCY, "USD", "NZD", "GBP", "EUR", "SGD");
 
 	private final ExchangeRateRepository rates;
 

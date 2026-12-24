@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { budgetSchema, expenseSchema, licenceSchema, rateSchema } from './finance-schemas';
+import { budgetSchema, expenseSchema, licenceSchema, makeLicenceSchema, rateSchema } from './finance-schemas';
 
 const validLicence = {
   name: 'Jira',
@@ -18,6 +18,21 @@ const validLicence = {
   status: 'ACTIVE' as const,
   assignedUserIds: [3, 4],
   notes: '',
+  businessPurpose: '',
+  planName: '',
+  billingRegion: '' as const,
+  registeredEmail: '',
+  registeredPhone: '',
+  mfaMethod: '' as const,
+  totalUsers: '',
+  costPerLicence: '',
+  autoRenewal: false,
+  renewalDecision: 'PENDING_REVIEW' as const,
+  portalUrl: '',
+  loginEmail: '',
+  password: '',
+  clearPassword: false,
+  billingEmail: '',
 };
 
 const validExpense = {
@@ -46,6 +61,17 @@ describe('finance-schemas', () => {
     expect(bad.cardLast4).toBe('Exactly the last 4 digits');
     expect(bad.renewalDate).toBe('The renewal date must be on or after the start date');
     expect(messages(licenceSchema.safeParse({ ...validLicence, seatsPaid: '100001', cost: '1.234' }))).toMatchObject({ seatsPaid: expect.any(String), cost: expect.any(String) });
+  });
+
+  it('checks the tool fields and asks Tools & Licences for a department', () => {
+    const bad = messages(licenceSchema.safeParse({ ...validLicence, portalUrl: 'admin.example.com', billingEmail: 'accounts', totalUsers: '-1', costPerLicence: '1.234' }));
+    expect(bad.portalUrl).toMatch(/http:\/\/ or https:\/\//);
+    expect(bad.billingEmail).toBe('Enter a valid email address');
+    expect(bad.totalUsers).toMatch(/users/);
+    expect(bad.costPerLicence).toEqual(expect.any(String));
+    expect(makeLicenceSchema(true).safeParse({ ...validLicence, portalUrl: 'https://admin.example.com' }).success).toBe(false);
+    expect(messages(makeLicenceSchema(true).safeParse(validLicence)).departmentId).toBe('Choose the department that uses this tool');
+    expect(makeLicenceSchema(true).safeParse({ ...validLicence, departmentId: '2', billingCycle: 'HALF_YEARLY' }).success).toBe(true);
   });
 
   it('requires an expense amount and refuses GST above it', () => {

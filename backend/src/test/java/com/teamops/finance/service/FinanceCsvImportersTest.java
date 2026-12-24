@@ -25,6 +25,7 @@ import com.teamops.department.entity.Department;
 import com.teamops.department.repository.DepartmentRepository;
 import com.teamops.finance.entity.BillingCycle;
 import com.teamops.finance.entity.LicenceStatus;
+import com.teamops.finance.entity.RenewalDecision;
 import com.teamops.finance.repository.ExchangeRateRepository;
 import com.teamops.finance.repository.FinanceLicenceRepository;
 import com.teamops.recyclebin.service.RecycleBinService;
@@ -79,7 +80,7 @@ class FinanceCsvImportersTest {
 		Department it = new Department();
 		ReflectionTestUtils.setField(it, "id", 2L);
 		when(departments.findByCode("IT")).thenReturn(Optional.of(it));
-		when(licences.existsByName("Jira Cloud")).thenReturn(true);
+		when(licences.nameTaken("Jira Cloud", null, -1L)).thenReturn(true);
 		when(rates.existsByCurrencyAndEffectiveFrom("INR", LocalDate.of(2026, 10, 1))).thenReturn(true);
 		when(settings.financeDefaultCurrency()).thenReturn("AUD");
 		licenceSession = licenceImporter.open(SliceAuth.SUPER_ADMIN);
@@ -114,7 +115,10 @@ class FinanceCsvImportersTest {
 		assertThat(row.currency()).isEqualTo("AUD");
 		assertThat(row.status()).isEqualTo(LicenceStatus.ACTIVE);
 		assertThat(row.assignedUserIds()).containsExactly(11L);
-		assertThat(licenceSession.key(row)).isEqualTo("confluence");
+		// Names are unique per department, so the same name in two departments is no duplicate.
+		assertThat(licenceSession.key(row)).isEqualTo("2:confluence");
+		assertThat(row.renewalDecision()).isEqualTo(RenewalDecision.PENDING_REVIEW);
+		assertThat(row.autoRenewal()).isFalse();
 	}
 
 	@Test
@@ -124,7 +128,7 @@ class FinanceCsvImportersTest {
 			.containsExactly("payment_method: Never a card number: use a label and at most the last 4 digits");
 		assertThat(licenceErrors(with(valid, "card_last4", "12a4"))).containsExactly("card_last4: Exactly 4 digits, or empty");
 		assertThat(licenceErrors(with(valid, "name", "Jira Cloud")))
-			.containsExactly("name: A tool or licence with this name already exists");
+			.containsExactly("name: A tool with this name already exists in this department");
 		assertThat(licenceErrors(with(valid, "vendor", "Nobody Ltd"))).containsExactly("vendor: No vendor has this name");
 		assertThat(licenceErrors(with(valid, "vendor", "Shady Supplies"))).containsExactly("vendor: This vendor is blacklisted");
 		assertThat(licenceErrors(with(valid, "assigned_users", "gone@example.com")))

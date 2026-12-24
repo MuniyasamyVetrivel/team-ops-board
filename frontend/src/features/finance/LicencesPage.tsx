@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { BILLING_CYCLES, exportLicences, LICENCE_IMPORT, LICENCE_STATUSES, useLicences, type BillingCycle, type Licence, type LicenceQuery, type LicenceStatus } from './api';
 import { FinanceErrorState, LicenceRenewalBadge, LicenceStatusBadge, SeatUsage } from './FinanceBadges';
 import { FinanceImportButton } from './FinanceImportButton';
-import { BILLING_LABELS, costLabel, formatAud, LICENCE_STATUS_META } from './finance-meta';
+import { BILLING_LABELS, costLabel, formatAud, hasNoAnnualCost, LICENCE_STATUS_META } from './finance-meta';
 import { useDepartmentChoices } from './finance-options';
 import { LicenceFormDialog } from './LicenceFormDialog';
 import { LicenceSheet } from './LicenceSheet';
@@ -194,8 +194,10 @@ function LicencesTable({ licences, onOpen, dimmed }: { licences: Licence[]; onOp
             </TableCell>
             <TableCell className="text-right text-sm whitespace-nowrap tabular-nums">{costLabel(l)}</TableCell>
             <TableCell className="text-right text-sm whitespace-nowrap tabular-nums">
-              {l.billingCycle === 'ONE_OFF' ? (
-                <span className="text-muted-foreground">One-off</span>
+              {l.billingCycle === 'FREE' ? (
+                <span className="text-muted-foreground">Free</span>
+              ) : hasNoAnnualCost(l.billingCycle) ? (
+                <span className="text-muted-foreground">{BILLING_LABELS[l.billingCycle]}</span>
               ) : l.annualCostAud !== null ? (
                 formatAud(l.annualCostAud)
               ) : l.annualCost !== null ? (

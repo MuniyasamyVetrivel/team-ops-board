@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { allocationHref } from '@/features/bench/bench-paths';
-import { licenceHref } from '@/features/finance/finance-paths';
+import { toolHref } from '@/features/tools-licences/api';
 import { contractHref } from '@/features/vendors/vendor-paths';
 import { api } from '@/lib/api/client';
 import type { PageResponse } from '@/lib/api/types';
@@ -37,7 +37,8 @@ export function notificationHref(notification: AppNotification): string | null {
   if (notification.entityType === 'MARKETING_EVENT') return `/celebrations/events?event=${notification.entityId}`;
   if (notification.entityType === 'ALLOCATION') return allocationHref(notification.entityId);
   if (notification.entityType === 'VENDOR_CONTRACT') return contractHref(notification.entityId);
-  if (notification.entityType === 'FINANCE_LICENCE') return licenceHref(notification.entityId);
+  // Renewal reminders go to the finance team and the department's managers: Tools & Licences opens for both.
+  if (notification.entityType === 'FINANCE_LICENCE') return toolHref(notification.entityId);
   return null;
 }
 

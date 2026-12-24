@@ -321,7 +321,7 @@ class FinanceIT {
 		as(adminToken, get(API + "/imports")).andExpect(status().isOk())
 			.andExpect(jsonPath("$[*].type").value(containsInAnyOrder("licences", "exchange-rates")));
 		as(adminToken, get(API + "/imports/licences/template")).andExpect(status().isOk())
-			.andExpect(content().string(containsString("name,vendor,owner_email,department")));
+			.andExpect(content().string(containsString("name,business_purpose,plan_name,billing_region,vendor,owner_email,department")));
 
 		String viewerEmail = users.email(viewerId);
 		MockMultipartFile file = new MockMultipartFile("file", "licences.csv", "text/csv", """
@@ -348,8 +348,8 @@ class FinanceIT {
 			.andExpect(jsonPath("$.content[0].cost").value(1200.5));
 		as(viewerToken, get(API + "/licences/export").param("search", nonce)).andExpect(status().isOk())
 			.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("licences.csv")))
-			.andExpect(content().string(containsString("Canva Teams " + nonce + ",Canva " + nonce + ",,,5,YEARLY,1200.50,AUD,,,"
-					+ "Corporate Amex,4321,ACTIVE," + viewerEmail + ",")));
+			.andExpect(content().string(containsString("Canva Teams " + nonce + ",,,,Canva " + nonce + ",,,,,,5,,YEARLY,,1200.50,AUD,,,NO,"
+					+ "PENDING_REVIEW,,,,Corporate Amex,4321,ACTIVE," + viewerEmail + ",")));
 
 		MockMultipartFile rates = new MockMultipartFile("file", "rates.csv", "text/csv", """
 				currency,effective_from,rate_to_aud,source
@@ -401,13 +401,13 @@ class FinanceIT {
 		createRate(today.minusDays(40), "0.40000000");
 		createRate(today.minusDays(5), "0.50000000");
 
-		// The default currency is a setting, chosen from INR, AUD, USD and the currencies with a rate.
+		// The default currency is a setting, chosen from INR, AUD, USD, NZD, GBP, EUR, SGD and the currencies with a rate.
 		String settings = body(as(adminToken, get("/api/admin/settings")).andExpect(status().isOk()));
 		List<String> options = JsonPath.read(settings, "$[?(@.key == 'finance.defaultCurrency')].options[*]");
-		assertThat(options).startsWith("INR", "AUD", "USD").contains(TEST_CURRENCY);
+		assertThat(options).startsWith("INR", "AUD", "USD", "NZD", "GBP", "EUR", "SGD").contains(TEST_CURRENCY);
 		int settingVersion = JsonPath.<List<Integer>>read(settings, "$[?(@.key == 'finance.defaultCurrency')].version").get(0);
 		as(adminToken, put("/api/admin/settings/finance.defaultCurrency").contentType(MediaType.APPLICATION_JSON)
-			.content("{\"version\":%d,\"value\":\"EUR\"}".formatted(settingVersion))).andExpect(status().isBadRequest())
+			.content("{\"version\":%d,\"value\":\"JPY\"}".formatted(settingVersion))).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("INVALID_SETTING"));
 		as(adminToken, put("/api/admin/settings/finance.defaultCurrency").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"version\":%d,\"value\":\"xts\"}".formatted(settingVersion))).andExpect(status().isOk())

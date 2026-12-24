@@ -26,7 +26,7 @@ public class FinanceContextController {
 
 	/**
 	 * @param defaultCurrency new licences and expenses start with it (Admin settings → Finance → Default currency)
-	 * @param currencies INR, AUD and USD, then every currency in the exchange rates table
+	 * @param currencies INR, AUD, USD, NZD, GBP, EUR and SGD, then every currency in the exchange rates table
 	 */
 	public record FinanceContext(String today, String baseCurrency, String defaultCurrency, List<String> currencies) {
 	}
