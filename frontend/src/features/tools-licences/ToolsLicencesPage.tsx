@@ -14,6 +14,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ExportCsvButton } from '@/features/celebrations/CsvButtons';
+import { useDepartmentFilter } from '@/features/departments/spaces';
 import { BILLING_CYCLES, BILLING_REGIONS, LICENCE_STATUSES, RENEWAL_DECISIONS, type BillingCycle, type BillingRegion, type Licence, type LicenceStatus, type RenewalDecision } from '@/features/finance/api';
 import { LicenceRenewalBadge, LicenceStatusBadge, RenewalDecisionBadge, SeatUsage } from '@/features/finance/FinanceBadges';
 import { BILLING_LABELS, costLabel, DECISION_META, LICENCE_STATUS_META, REGION_LABELS } from '@/features/finance/finance-meta';
@@ -58,7 +59,7 @@ export default function ToolsLicencesPage() {
   const [openId, setOpenId] = useIdParam('tool');
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState(useInitialSearch());
-  const [departmentId, setDepartmentId] = useState(params.get('departmentId') ?? '');
+  const { space, departmentId, setDepartmentId } = useDepartmentFilter(params.get('departmentId') ?? '');
   const [status, setStatus] = useState<LicenceStatus | ''>(() => oneOf(LICENCE_STATUSES, params.get('status')));
   const [billingCycle, setBillingCycle] = useState<BillingCycle | ''>('');
   const [billingRegion, setBillingRegion] = useState<BillingRegion | ''>('');
@@ -85,7 +86,7 @@ export default function ToolsLicencesPage() {
     renewalWithinDays: renewalWithinDays ? Number(renewalWithinDays) : undefined,
   };
   const tools = useTools({ ...filters, sort, page, size: 25 });
-  const filtered = Object.values(filters).some((v) => v !== undefined && v !== '');
+  const filtered = Object.entries(filters).some(([key, v]) => v !== undefined && v !== '' && !(space && key === 'departmentId'));
 
   function filter<T>(setter: (value: T) => void) {
     return (value: T) => {
@@ -118,7 +119,7 @@ export default function ToolsLicencesPage() {
       <Card>
         <div className="flex flex-col gap-3 border-b px-6 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:*:w-auto! sm:*:min-w-40 sm:[&>*:first-child]:min-w-64 sm:[&>*:first-child]:flex-1">
           <SearchInput placeholder="Search name, plan, purpose or vendor" aria-label="Search tools" value={search} onChange={(e) => filter(setSearch)(e.target.value)} />
-          {departmentOptions.length > 1 && (
+          {!space && departmentOptions.length > 1 && (
             <Select aria-label="Department" value={departmentId} onChange={(e) => filter(setDepartmentId)(e.target.value)}>
               <option value="">All departments</option>
               {departmentOptions.map((d) => (

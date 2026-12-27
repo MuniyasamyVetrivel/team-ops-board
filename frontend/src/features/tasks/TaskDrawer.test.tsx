@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api/client';
 import { superAdmin, webEmployee } from '@/test/fixtures';
@@ -46,7 +46,7 @@ describe('TaskDrawer', () => {
   it('is read-only for watchers without edit rights', async () => {
     mockApi({
       ...common,
-      'GET /tasks/42': () => taskDetail({ permissions: { canEdit: false, canAssign: false, canCancel: false, canComment: true, canWatch: true } }),
+      'GET /tasks/42': () => taskDetail({ permissions: { canEdit: false, canAssign: false, canCancel: false, canComment: true, canWatch: true, canEditDates: false, canSetTimer: false, canNotify: false } }),
     });
 
     renderPage(<TaskDrawer taskId={42} onClose={() => undefined} />, webEmployee);
@@ -125,5 +125,61 @@ describe('TaskDrawer', () => {
     expect(screen.getByRole('tab', { name: /Comments/ })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'History' })).not.toBeInTheDocument();
     expect(historyRequests).toBe(0);
+  });
+
+  it('locks the dates of an assigned task for everyone but a Super Admin', async () => {
+    mockApi({
+      ...common,
+      'GET /tasks/42': () => taskDetail({ permissions: { canEdit: true, canAssign: false, canCancel: false, canComment: true, canWatch: true, canEditDates: false, canSetTimer: false, canNotify: false } }),
+    });
+    renderPage(<TaskDrawer taskId={42} onClose={() => undefined} />, webEmployee);
+
+    expect(await screen.findByLabelText('Due date')).toBeDisabled();
+    expect(screen.getByLabelText('Start date')).toBeDisabled();
+    expect(screen.getByLabelText('Priority')).toBeEnabled();
+    expect(screen.getByText(/dates are locked once a task is assigned/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Timer ends')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Notify' })).not.toBeInTheDocument();
+  });
+
+  it('lets a Super Admin set a timer, notify the assignee and delete the task', async () => {
+    const user = userEvent.setup();
+    const permissions = { canEdit: true, canAssign: true, canCancel: true, canComment: true, canWatch: true, canEditDates: true, canSetTimer: true, canNotify: true };
+    const onClose = vi.fn();
+    let timer: { endsAt: string } | undefined;
+    let message: unknown;
+    let deleted = false;
+    mockApi({
+      ...common,
+      'GET /team': () => ({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }),
+      'GET /tasks/42': () => taskDetail({ permissions }),
+      'PUT /tasks/42/timer': (config) => {
+        timer = JSON.parse(config.data as string) as { endsAt: string };
+        return taskDetail({ permissions, timerEndsAt: timer.endsAt, version: 4 });
+      },
+      'POST /tasks/42/notify': (config) => {
+        message = JSON.parse(config.data as string);
+        return '';
+      },
+      'DELETE /tasks/42': () => {
+        deleted = true;
+        return '';
+      },
+    });
+    renderPage(<TaskDrawer taskId={42} onClose={onClose} />, superAdmin);
+
+    await user.click(await screen.findByRole('button', { name: '4 hours' }));
+    expect(await screen.findByRole('timer')).toHaveTextContent(/^0[34]:/);
+    expect(new Date(timer!.endsAt).getTime()).toBeGreaterThan(Date.now());
+
+    await user.click(screen.getByRole('button', { name: 'Notify' }));
+    await user.type(screen.getByLabelText('Message (optional)'), 'Please finish today');
+    await user.click(screen.getByRole('button', { name: 'Send notification' }));
+    await waitFor(() => expect(message).toEqual({ message: 'Please finish today' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Delete task' }));
+    await waitFor(() => expect(deleted).toBe(true));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });

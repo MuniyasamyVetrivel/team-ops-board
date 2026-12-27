@@ -1,4 +1,4 @@
-import { AlarmClock, AppWindow, Bell, BellOff, CalendarClock, CalendarHeart, CheckCheck, CircleCheck, FileSignature, LifeBuoy, Megaphone, MessageSquareReply, RefreshCw, UserPlus, Workflow, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AppWindow, Bell, BellOff, BellRing, CalendarClock, CalendarHeart, CheckCheck, CircleCheck, FileSignature, Hourglass, LifeBuoy, Megaphone, MessageSquareReply, RefreshCw, UserPlus, Workflow, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -18,14 +18,20 @@ import {
   type AppNotification,
   type NotificationType,
 } from './api';
+import { useNotificationPopups } from './use-notification-popups';
 
 const TYPE_META: Record<NotificationType, { icon: LucideIcon; tone: string; label: string }> = {
   TASK_ASSIGNED: { icon: UserPlus, tone: 'text-primary', label: 'Assigned' },
   TASK_DUE_SOON: { icon: CalendarClock, tone: 'text-status-warning', label: 'Due soon' },
   TASK_OVERDUE: { icon: AlarmClock, tone: 'text-status-danger', label: 'Overdue' },
+  TASK_REMINDER: { icon: BellRing, tone: 'text-status-warning', label: 'Reminder' },
+  TASK_TIMER_ENDED: { icon: Hourglass, tone: 'text-status-danger', label: 'Time is up' },
+  DEADLINE_DUE_SOON: { icon: CalendarClock, tone: 'text-status-warning', label: 'Due soon' },
+  DEADLINE_OVERDUE: { icon: AlarmClock, tone: 'text-status-danger', label: 'Overdue' },
   TICKET_ASSIGNED: { icon: LifeBuoy, tone: 'text-primary', label: 'Ticket assigned' },
   TICKET_UPDATED: { icon: RefreshCw, tone: 'text-primary', label: 'Ticket update' },
   TICKET_REPLY: { icon: MessageSquareReply, tone: 'text-primary', label: 'New reply' },
+  TICKET_OVERDUE: { icon: AlarmClock, tone: 'text-status-danger', label: 'Ticket overdue' },
   APPROVAL_REQUIRED: { icon: Workflow, tone: 'text-status-warning', label: 'Needs approval' },
   APPROVAL_DECIDED: { icon: CircleCheck, tone: 'text-status-success', label: 'Request decided' },
   ANNOUNCEMENT_PUBLISHED: { icon: Megaphone, tone: 'text-primary', label: 'Announcement' },
@@ -50,6 +56,7 @@ export function NotificationBell() {
     const href = notificationHref(notification);
     if (href) void navigate(href);
   };
+  useNotificationPopups(openNotification);
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>

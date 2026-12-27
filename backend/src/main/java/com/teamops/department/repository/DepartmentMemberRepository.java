@@ -18,6 +18,10 @@ public interface DepartmentMemberRepository extends JpaRepository<DepartmentMemb
 	@Query("select m.id.departmentId from DepartmentMember m where m.id.userId = :userId and m.memberRole = :role")
 	Set<Long> findDepartmentIds(@Param("userId") Long userId, @Param("role") DepartmentMemberRole role);
 
+	/** Departments the user belongs to in any role, besides their primary one. */
+	@Query("select m.id.departmentId from DepartmentMember m where m.id.userId = :userId")
+	Set<Long> findAllDepartmentIds(@Param("userId") Long userId);
+
 	/** Which of the users are members of any of the departments. */
 	@Query("select distinct m.id.userId from DepartmentMember m "
 			+ "where m.id.userId in :userIds and m.id.departmentId in :departmentIds")

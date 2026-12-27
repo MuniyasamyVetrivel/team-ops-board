@@ -91,8 +91,8 @@ class TaskAccessTest {
 
 		assertThat(employee.canView(watched)).isTrue();
 		assertThat(employee.canEdit(watched)).isFalse();
-		assertThat(employee.permissions(watched).canComment()).isTrue();
-		assertThat(employee.permissions(watched).canEdit()).isFalse();
+		assertThat(employee.permissions(watched, true).canComment()).isTrue();
+		assertThat(employee.permissions(watched, true).canEdit()).isFalse();
 	}
 
 	private static User member(long id, Department department) {

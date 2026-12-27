@@ -12,6 +12,7 @@ export function taskItem(overrides: Partial<TaskListItem> = {}): TaskListItem {
     assignee: { id: 4, fullName: 'Karthik Raj', email: 'karthik.raj@teamops.local', jobTitle: 'Frontend Developer', status: 'ACTIVE' },
     dueDate: '2026-10-03',
     dueState: 'OVERDUE',
+    timerEndsAt: null,
     estimatedHours: 6,
     completedAt: null,
     updatedAt: '2026-10-06T10:00:00Z',
@@ -34,6 +35,7 @@ export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     startDate: null,
     dueDate: '2026-10-03',
     dueState: 'OVERDUE',
+    timerEndsAt: null,
     estimatedHours: 6,
     actualHours: null,
     completedAt: null,
@@ -48,7 +50,7 @@ export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     comments: [],
     attachments: [],
     history: [],
-    permissions: { canEdit: true, canAssign: false, canCancel: false, canComment: true, canWatch: true },
+    permissions: { canEdit: true, canAssign: false, canCancel: false, canComment: true, canWatch: true, canEditDates: true, canSetTimer: false, canNotify: false },
     ...overrides,
   };
 }

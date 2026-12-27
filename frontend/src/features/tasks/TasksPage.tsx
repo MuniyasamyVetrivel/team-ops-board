@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { hasPermission } from '@/features/auth/permissions';
 import { useAuth } from '@/features/auth/use-auth';
 import { useDepartments } from '@/features/departments/api';
+import { useDepartmentFilter } from '@/features/departments/spaces';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useInitialSearch } from '@/lib/use-initial-search';
 
@@ -66,7 +67,7 @@ export default function TasksPage() {
   const [priority, setPriority] = useState<TaskPriority | ''>('');
   const [due, setDue] = useState<DueFilter | ''>('');
   const [view, setView] = useState<TaskView>('ALL');
-  const [departmentId, setDepartmentId] = useState('');
+  const { space, departmentId, setDepartmentId } = useDepartmentFilter();
   const [sort, setSort] = useState(SORTS[0]!.value);
   const [page, setPage] = useState(0);
   const debouncedSearch = useDebouncedValue(search.trim());
@@ -90,13 +91,13 @@ export default function TasksPage() {
     };
   }
 
-  const filtered = Boolean(search || statusPreset !== 'open' || priority || due || view !== 'ALL' || departmentId);
+  const filtered = Boolean(search || statusPreset !== 'open' || priority || due || view !== 'ALL' || (!space && departmentId));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Tasks"
-        description="Everything your role lets you see, across the team."
+        description={space ? 'Everything your role lets you see in this department.' : 'Everything your role lets you see, across the team.'}
         actions={
           hasPermission(user, 'TASK_CREATE') && (
             <Button onClick={() => setCreating(true)}>
@@ -138,14 +139,16 @@ export default function TasksPage() {
               </option>
             ))}
           </Select>
-          <Select aria-label="Department" value={departmentId} onChange={(e) => filter(setDepartmentId)(e.target.value)}>
-            <option value="">All departments</option>
-            {departments.data?.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </Select>
+          {!space && (
+            <Select aria-label="Department" value={departmentId} onChange={(e) => filter(setDepartmentId)(e.target.value)}>
+              <option value="">All departments</option>
+              {departments.data?.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
+          )}
           <Select aria-label="Sort" value={sort} onChange={(e) => filter(setSort)(e.target.value)}>
             {SORTS.map((o) => (
               <option key={o.value} value={o.value}>

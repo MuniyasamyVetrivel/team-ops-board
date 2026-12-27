@@ -5,6 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { cn } from '@/lib/utils';
 
 import { DueBadge, PriorityIndicator, TaskStatusBadge } from './TaskBadges';
+import { TaskTimer } from './TaskTimer';
 import type { TaskListItem } from './types';
 
 interface TaskTableProps {
@@ -76,7 +77,10 @@ export function TaskTable({ tasks, onOpen, hideAssignee = false, dimmed = false 
               </TableCell>
             )}
             <TableCell>
-              <DueBadge dueDate={task.dueDate} state={task.dueState} />
+              <div className="flex flex-col items-start gap-1">
+                <DueBadge dueDate={task.dueDate} state={task.dueState} />
+                <TaskTimer endsAt={task.timerEndsAt} status={task.status} />
+              </div>
             </TableCell>
           </TableRow>
         ))}

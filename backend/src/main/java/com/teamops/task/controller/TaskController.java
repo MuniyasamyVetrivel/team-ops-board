@@ -115,6 +115,24 @@ public class TaskController {
 		return taskService.changeStatus(id, request.status(), actor, ClientInfo.from(http));
 	}
 
+	/** Sets or removes the countdown timer (Super Admin only). */
+	@PutMapping("/{id}/timer")
+	@PreAuthorize("hasRole('SUPER_ADMIN')")
+	public TaskDetail setTimer(@PathVariable Long id, @RequestBody TaskRequests.SetTimer request,
+			@AuthenticationPrincipal AuthenticatedUser actor) {
+		return taskService.setTimer(id, request.endsAt(), actor);
+	}
+
+	/** The Notify button: sends the assignee a reminder about the task. */
+	@PostMapping("/{id}/notify")
+	@PreAuthorize("hasAuthority('TASK_EDIT')")
+	public ResponseEntity<Void> notifyAssignee(@PathVariable Long id,
+			@Valid @RequestBody TaskRequests.NotifyAssignee request, @AuthenticationPrincipal AuthenticatedUser actor,
+			HttpServletRequest http) {
+		taskService.notifyAssignee(id, request.message(), actor, ClientInfo.from(http));
+		return ResponseEntity.noContent().build();
+	}
+
 	// --- comments -------------------------------------------------------------------------------------------
 
 	@PostMapping("/{id}/comments")

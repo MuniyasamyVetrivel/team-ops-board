@@ -50,6 +50,7 @@ export function historyLabel(field: string): string {
     assignee: 'changed assignee',
     priority: 'changed priority',
     dueDate: 'changed due date',
+    timer: 'changed the timer',
     startDate: 'changed start date',
     estimatedHours: 'changed estimate',
     actualHours: 'logged hours',
@@ -66,6 +67,23 @@ export function historyLabel(field: string): string {
 export function historyValue(value: string | null): string {
   if (value === null || value === '') return '—';
   return (STATUS_LABELS as Record<string, string>)[value] ?? (PRIORITY_LABELS as Record<string, string>)[value] ?? value;
+}
+
+/** Time left as "2d 04:12:33" or "04:12:33". */
+export function formatCountdown(ms: number): string {
+  const total = Math.max(Math.ceil(ms / 1000), 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const days = Math.floor(total / 86_400);
+  const clock = `${pad(Math.floor((total % 86_400) / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+  return days > 0 ? `${days}d ${clock}` : clock;
+}
+
+/** An instant as the value of a datetime-local input, in the viewer's own time zone. */
+export function toLocalInput(iso: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function formatHours(hours: number | null | undefined): string {

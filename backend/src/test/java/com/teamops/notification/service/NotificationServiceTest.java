@@ -25,6 +25,7 @@ import com.teamops.notification.entity.NotificationType;
 import com.teamops.notification.repository.NotificationRepository;
 import com.teamops.support.SliceAuth;
 import com.teamops.task.event.TaskAssignedEvent;
+import com.teamops.task.event.TaskReminderRequestedEvent;
 
 class NotificationServiceTest {
 
@@ -56,6 +57,22 @@ class NotificationServiceTest {
 		service.onTaskAssigned(new TaskAssignedEvent(42L, "TSK-000042", "Fix header", 4L, 4L, "Karthik"));
 
 		verify(repository, never()).save(any());
+	}
+
+	@Test
+	void notifyRemindsTheAssigneeButNotTwiceInARow() {
+		service.onTaskReminderRequested(
+				new TaskReminderRequestedEvent(42L, "TSK-000042", "Fix header", 4L, 1L, "Rakesh", "Please finish today"));
+		verify(repository).save(argThat((Notification n) -> n.getUserId().equals(4L)
+				&& n.getType() == NotificationType.TASK_REMINDER && n.getTitle().equals("Reminder: TSK-000042")
+				&& n.getBody().equals("Rakesh: Please finish today") && n.getEntityId().equals(42L)));
+
+		when(repository.existsByUserIdAndTypeAndEntityIdAndCreatedAtAfter(4L, NotificationType.TASK_REMINDER, 42L,
+				NOW.minus(NotificationService.REMINDER_PAUSE)))
+			.thenReturn(true);
+		assertThatThrownBy(() -> service.onTaskReminderRequested(
+				new TaskReminderRequestedEvent(42L, "TSK-000042", "Fix header", 4L, 1L, "Rakesh", null)))
+			.isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.getCode()).isEqualTo("ALREADY_NOTIFIED"));
 	}
 
 	@Test

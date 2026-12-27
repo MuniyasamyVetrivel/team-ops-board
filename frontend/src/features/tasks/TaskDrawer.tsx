@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Pencil, X } from 'lucide-react';
+import { Check, Lock, Pencil, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -21,10 +21,12 @@ import { errorMessage, toApiError } from '@/lib/api/errors';
 import { formatDate } from '@/lib/format';
 
 import { taskKeys, toUpdateInput, useAssignTask, useChangeStatus, useProjectOptions, useTask, useUpdateTask } from './api';
+import { DeleteTaskButton, NotifyButton, TimerEditor } from './TaskActions';
 import { DueBadge, TaskStatusBadge } from './TaskBadges';
 import { AttachmentsSection, ChecklistSection, CommentsSection, DependenciesSection, WatchersSection } from './TaskDrawerSections';
 import { PRIORITY_LABELS, STATUS_LABELS } from './task-meta';
-import { ALL_STATUSES, PRIORITIES, type TaskDetail, type TaskPriority, type TaskStatus, type UpdateTaskInput } from './types';
+import { TaskTimer } from './TaskTimer';
+import { ACTIVE_STATUSES, ALL_STATUSES, PRIORITIES, type TaskDetail, type TaskPriority, type TaskStatus, type UpdateTaskInput } from './types';
 
 interface TaskDrawerProps {
   taskId: number | null;
@@ -86,9 +88,16 @@ function TaskDrawerBody({ task, onClose }: { task: TaskDetail; onClose: () => vo
           <span className="font-mono text-muted-foreground">{task.code}</span>
           <TaskStatusBadge status={task.status} />
           <DueBadge dueDate={task.dueDate} state={task.dueState} />
+          <TaskTimer endsAt={task.timerEndsAt} status={task.status} />
           {!permissions.canEdit && <span className="text-xs text-muted-foreground">View only</span>}
         </div>
         <TitleEditor task={task} />
+        {(permissions.canNotify || permissions.canCancel) && (
+          <div className="flex flex-wrap gap-2">
+            {permissions.canNotify && <NotifyButton task={task} />}
+            {permissions.canCancel && <DeleteTaskButton task={task} onDeleted={onClose} />}
+          </div>
+        )}
         <DialogDescription className="sr-only">Task details for {task.title}</DialogDescription>
       </div>
 
@@ -185,6 +194,8 @@ function Property({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const DATES_LOCKED = 'The dates are locked once a task is assigned. Only a Super Admin can change them.';
+
 /** Inline-editable properties. Selects save immediately; text inputs save on blur. */
 function Properties({ task }: { task: TaskDetail }) {
   const { user } = useAuth();
@@ -196,6 +207,9 @@ function Properties({ task }: { task: TaskDetail }) {
   const projects = useProjectOptions();
   const people = useTeamDirectory({ size: 100, sort: 'name,asc' }, permissions.canAssign);
   const disabled = !permissions.canEdit || pending;
+  const datesDisabled = !permissions.canEditDates || pending;
+  const datesLocked = permissions.canEdit && !permissions.canEditDates;
+  const datesHint = datesLocked ? DATES_LOCKED : undefined;
 
   // Managers may only assign within their scope; offer the task's department (plus self) unless Super Admin.
   const assignable = (people.data?.content ?? []).filter((p) => isSuperAdmin(user) || p.department.id === task.department.id);
@@ -266,7 +280,8 @@ function Properties({ task }: { task: TaskDetail }) {
           type="date"
           aria-label="Due date"
           defaultValue={task.dueDate ?? ''}
-          disabled={disabled}
+          disabled={datesDisabled}
+          title={datesHint}
           onBlur={(event) => {
             const value = event.target.value || null;
             if (value !== task.dueDate) void save({ dueDate: value });
@@ -278,13 +293,19 @@ function Properties({ task }: { task: TaskDetail }) {
           type="date"
           aria-label="Start date"
           defaultValue={task.startDate ?? ''}
-          disabled={disabled}
+          disabled={datesDisabled}
+          title={datesHint}
           onBlur={(event) => {
             const value = event.target.value || null;
             if (value !== task.startDate) void save({ startDate: value });
           }}
         />
       </Property>
+      {permissions.canSetTimer && ACTIVE_STATUSES.includes(task.status) && (
+        <Property label="Timer">
+          <TimerEditor task={task} />
+        </Property>
+      )}
       <Property label="Department">
         <Select
           aria-label="Department"
@@ -339,6 +360,12 @@ function Properties({ task }: { task: TaskDetail }) {
           {task.createdBy ? ` by ${task.createdBy.fullName}` : ''}
         </span>
       </Property>
+      {datesLocked && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground sm:col-span-2">
+          <Lock className="size-3.5 shrink-0" aria-hidden />
+          {DATES_LOCKED}
+        </p>
+      )}
       {task.completedAt && (
         <Property label="Completed">
           <span className="text-muted-foreground">{formatDate(task.completedAt)}</span>

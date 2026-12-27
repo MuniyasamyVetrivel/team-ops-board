@@ -14,6 +14,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useDepartments } from '@/features/departments/api';
+import { useDepartmentFilter } from '@/features/departments/spaces';
 import type { UserStatus } from '@/lib/api/types';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useInitialSearch } from '@/lib/use-initial-search';
@@ -27,7 +28,7 @@ export default function TeamPage() {
   const departments = useDepartments();
   const initialSearch = useInitialSearch();
   const [search, setSearch] = useState(initialSearch);
-  const [departmentId, setDepartmentId] = useState('');
+  const { space, departmentId, setDepartmentId } = useDepartmentFilter();
   const [status, setStatus] = useState<UserStatus>('ACTIVE');
   const [page, setPage] = useState(0);
   const debouncedSearch = useDebouncedValue(search.trim());
@@ -55,21 +56,23 @@ export default function TeamPage() {
               setPage(0);
             }}
           />
-          <Select
-            aria-label="Department"
-            value={departmentId}
-            onChange={(event) => {
-              setDepartmentId(event.target.value);
-              setPage(0);
-            }}
-          >
-            <option value="">All departments</option>
-            {departments.data?.map((department) => (
-              <option key={department.id} value={department.id}>
-                {department.name}
-              </option>
-            ))}
-          </Select>
+          {!space && (
+            <Select
+              aria-label="Department"
+              value={departmentId}
+              onChange={(event) => {
+                setDepartmentId(event.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="">All departments</option>
+              {departments.data?.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </Select>
+          )}
           <Select
             aria-label="Status"
             value={status}

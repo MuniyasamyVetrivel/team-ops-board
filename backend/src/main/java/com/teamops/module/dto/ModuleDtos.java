@@ -21,6 +21,11 @@ public final class ModuleDtos {
 
 	}
 
+	/** A department in the current user's sidebar, with the tools switched on for it that they may open. */
+	public record DepartmentSpace(Long id, String name, String code, List<Tool> tools) {
+
+	}
+
 	/** A module in Admin settings with the departments it is switched on for (by name). */
 	public record ModuleSettings(String key, String name, String icon, String description, String viewPermission,
 			String editPermission, List<DepartmentSummary> departments) {

@@ -90,6 +90,24 @@ export function useAssignTask(id: number) {
   return useTaskMutation((assigneeId: number | null) => data(api.put<TaskDetail>(`/tasks/${id}/assignee`, { assigneeId })));
 }
 
+/** Sets the countdown timer, or removes it with null (Super Admin). */
+export function useSetTimer(id: number) {
+  return useTaskMutation((endsAt: string | null) => data(api.put<TaskDetail>(`/tasks/${id}/timer`, { endsAt })));
+}
+
+/** The Notify button: reminds the assignee now. */
+export function useNotifyAssignee(id: number) {
+  return useMutation({ mutationFn: async (message: string | null) => void (await api.post(`/tasks/${id}/notify`, { message })) });
+}
+
+/** Moves the task to the recycle bin. */
+export function useDeleteTask(id: number) {
+  return useTaskMutation(async (): Promise<null> => {
+    await api.delete(`/tasks/${id}`);
+    return null;
+  });
+}
+
 export function useTaskComments(id: number) {
   return {
     add: useTaskMutation((body: string) => data(api.post<TaskDetail>(`/tasks/${id}/comments`, { body }))),

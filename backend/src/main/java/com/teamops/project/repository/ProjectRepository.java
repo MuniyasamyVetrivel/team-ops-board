@@ -1,5 +1,6 @@
 package com.teamops.project.repository;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +29,11 @@ public interface ProjectRepository extends JpaRepository<Project, Long>, JpaSpec
 
 	@EntityGraph(attributePaths = { "department", "owner" })
 	Optional<Project> findDetailedById(Long id);
+
+	/** Projects in the given statuses that end on or before {@code until}, with their owner (deadline reminders). */
+	@Query("select p from Project p left join fetch p.owner where p.status in :statuses and p.endDate <= :until "
+			+ "order by p.endDate, p.id")
+	List<Project> findEndingBy(@Param("statuses") Collection<ProjectStatus> statuses, @Param("until") LocalDate until);
 
 	/** Is {@code from} (transitively) depending on {@code to}? Used to reject dependency cycles. */
 	@Query(value = """

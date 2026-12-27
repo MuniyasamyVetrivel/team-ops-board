@@ -85,6 +85,10 @@ public class Task extends SoftDeletableEntity {
 	@Column(name = "due_date")
 	private LocalDate dueDate;
 
+	/** When the countdown a Super Admin set runs out; {@code null} = no timer. */
+	@Column(name = "timer_ends_at")
+	private Instant timerEndsAt;
+
 	@Column(name = "estimated_hours", precision = 6, scale = 2)
 	private BigDecimal estimatedHours;
 

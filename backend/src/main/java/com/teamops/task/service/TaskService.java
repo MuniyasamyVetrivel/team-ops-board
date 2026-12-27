@@ -1,8 +1,11 @@
 package com.teamops.task.service;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -49,6 +52,7 @@ import com.teamops.task.entity.TaskHistory;
 import com.teamops.task.entity.TaskPriority;
 import com.teamops.task.entity.TaskStatus;
 import com.teamops.task.event.TaskAssignedEvent;
+import com.teamops.task.event.TaskReminderRequestedEvent;
 import com.teamops.task.event.TaskStatusChangedEvent;
 import com.teamops.task.repository.TaskAttachmentRepository;
 import com.teamops.task.repository.TaskChecklistItemRepository;
@@ -70,6 +74,8 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class TaskService {
+
+	private static final DateTimeFormatter TIMER_FORMAT = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH);
 
 	private final TaskRepository taskRepository;
 
@@ -145,6 +151,9 @@ public class TaskService {
 			throw ApiException.forbidden("CANNOT_ASSIGN", "You can only assign tasks to people within your scope");
 		}
 		validateDates(request.startDate(), request.dueDate());
+		if (request.timerEndsAt() != null) {
+			requireTimer(access, request.timerEndsAt());
+		}
 
 		Task task = new Task();
 		task.setCode(codeGenerator.next(CodeGenerator.TASK));
@@ -157,6 +166,7 @@ public class TaskService {
 		task.setPriority(request.priority() == null ? TaskPriority.MEDIUM : request.priority());
 		task.setStartDate(request.startDate());
 		task.setDueDate(request.dueDate());
+		task.setTimerEndsAt(request.timerEndsAt());
 		task.setEstimatedHours(request.estimatedHours());
 		task.setTags(new java.util.HashSet<>(tagService.resolve(request.tags())));
 		Task saved = taskRepository.save(task);
@@ -179,6 +189,12 @@ public class TaskService {
 			throw ApiException.conflict("STALE_UPDATE", "Someone else changed this task just now. Reload and try again.");
 		}
 		validateDates(request.startDate(), request.dueDate());
+		boolean datesChanged = !Objects.equals(task.getStartDate(), request.startDate())
+				|| !Objects.equals(task.getDueDate(), request.dueDate());
+		if (datesChanged && !access.canEditDates(task, everAssigned(task))) {
+			throw ApiException.forbidden("TASK_DATES_LOCKED",
+					"The dates are locked once a task is assigned. Only a Super Admin can change them.");
+		}
 
 		if (!task.getDepartment().getId().equals(request.departmentId())) {
 			if (!access.canCreateIn(request.departmentId())) {
@@ -245,6 +261,40 @@ public class TaskService {
 		publishAssigned(task, actor);
 		taskRepository.flush();
 		return toDetail(task, access);
+	}
+
+	/** Starts, moves or removes ({@code endsAt = null}) the task's countdown timer. Super Admin only. */
+	@Transactional
+	public TaskDetail setTimer(Long id, Instant endsAt, AuthenticatedUser actor) {
+		TaskAccess access = access(actor);
+		Task task = loadVisible(id, access);
+		requireEdit(access, task);
+		requireTimer(access, endsAt);
+		if (endsAt != null && !task.getStatus().isActive()) {
+			throw ApiException.conflict("TASK_CLOSED", "Reopen the task before setting a timer");
+		}
+		track(task, actor, "timer", timerText(task.getTimerEndsAt()), timerText(endsAt));
+		task.setTimerEndsAt(endsAt);
+		taskRepository.flush();
+		return toDetail(task, access);
+	}
+
+	/** The Notify button: reminds the assignee about the task now (see {@link TaskReminderRequestedEvent}). */
+	@Transactional
+	public void notifyAssignee(Long id, String message, AuthenticatedUser actor, ClientInfo client) {
+		TaskAccess access = access(actor);
+		Task task = loadVisible(id, access);
+		requireEdit(access, task);
+		if (task.getAssignee() == null) {
+			throw ApiException.badRequest("NO_ASSIGNEE", "Assign the task to someone first");
+		}
+		if (!access.canNotify(task)) {
+			throw ApiException.forbidden("CANNOT_NOTIFY", "You cannot send a reminder for this task");
+		}
+		events.publishEvent(new TaskReminderRequestedEvent(task.getId(), task.getCode(), task.getTitle(),
+				task.getAssignee().getId(), actor.id(), actor.fullName(), trimToNull(message)));
+		auditService.record(AuditAction.TASK_REMINDER_SENT, actor.id(), "TASK", task.getId(),
+				Map.of("code", task.getCode(), "to", task.getAssignee().getId()), client);
 	}
 
 	/**
@@ -329,7 +379,7 @@ public class TaskService {
 				task.getPriority(), DepartmentSummary.of(task.getDepartment()), ProjectRef.of(task.getProject()),
 				UserSummary.of(task.getAssignee()), UserSummary.of(task.getCreatedBy()), task.getStartDate(),
 				task.getDueDate(), DueState.of(task.getDueDate(), task.getStatus(), calendar.today()),
-				task.getEstimatedHours(), task.getActualHours(), task.getCompletedAt(), task.getSource(),
+				task.getTimerEndsAt(), task.getEstimatedHours(), task.getActualHours(), task.getCompletedAt(), task.getSource(),
 				task.getCreatedAt(), task.getUpdatedAt(), task.getVersion(),
 				task.getTags().stream().map(Tag::getName).sorted().toList(),
 				task.getWatchers()
@@ -348,10 +398,28 @@ public class TaskService {
 					.stream()
 					.map(HistoryEntry::of)
 					.toList(),
-				access.permissions(task));
+				access.permissions(task, everAssigned(task)));
 	}
 
 	// --- private helpers ------------------------------------------------------------------------------------
+
+	/** Assigned now, or at any time before: every change of assignee is in the task's history. */
+	private boolean everAssigned(Task task) {
+		return task.getAssignee() != null || historyRepository.existsByTaskIdAndFieldName(task.getId(), "assignee");
+	}
+
+	private void requireTimer(TaskAccess access, Instant endsAt) {
+		if (!access.canSetTimer()) {
+			throw ApiException.forbidden("TIMER_FORBIDDEN", "Only a Super Admin can set a task's timer");
+		}
+		if (endsAt != null && !endsAt.isAfter(calendar.now())) {
+			throw ApiException.badRequest("TIMER_IN_PAST", "The timer must end in the future");
+		}
+	}
+
+	private String timerText(Instant endsAt) {
+		return endsAt == null ? null : TIMER_FORMAT.format(endsAt.atZone(calendar.zone()));
+	}
 
 	/** Lets listeners (notifications) react in this transaction; self-assignment notifies nobody. */
 	private void publishAssigned(Task task, AuthenticatedUser actor) {

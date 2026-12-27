@@ -2,6 +2,8 @@ import { lazy, type ComponentType } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 
 import { NAV_ITEMS, type RouteItem } from '@/config/navigation';
+import { DepartmentSpaceLayout } from '@/features/departments/DepartmentSpaceLayout';
+import { SPACE_PAGES, type SpaceSegment } from '@/features/departments/space-config';
 import { BENCH_PATHS } from '@/features/bench/bench-paths';
 import { BenchLayout } from '@/features/bench/BenchLayout';
 import { FINANCE_PATHS } from '@/features/finance/finance-paths';
@@ -77,6 +79,19 @@ const ExpensesPage = lazy(() => import('@/features/finance/ExpensesPage'));
 const BudgetsPage = lazy(() => import('@/features/finance/BudgetsPage'));
 const ExchangeRatesPage = lazy(() => import('@/features/finance/ExchangeRatesPage'));
 
+const DepartmentOverviewPage = lazy(() => import('@/features/departments/DepartmentOverviewPage'));
+
+/** The pages of a department section: the shared pages, limited to the department by DepartmentSpaceLayout. */
+const SPACE_PAGE_COMPONENTS: Record<SpaceSegment, ComponentType> = {
+  '': DepartmentOverviewPage,
+  tasks: TasksPage,
+  tickets: TicketsPage,
+  projects: ProjectsPage,
+  documents: DocumentsPage,
+  tools: ToolsLicencesPage,
+  team: TeamPage,
+};
+
 /** The page for every sidebar entry, by path. */
 const IMPLEMENTED_PAGES: Record<string, ComponentType> = {
   '/dashboard': DashboardPage,
@@ -119,6 +134,19 @@ const IMPLEMENTED_PAGES: Record<string, ComponentType> = {
 
 /** Detail routes that are not sidebar entries. */
 const detailRoutes: RouteObject[] = [
+  {
+    path: '/departments/:code',
+    element: <DepartmentSpaceLayout />,
+    children: SPACE_PAGES.map(({ segment, permission }) => {
+      const Page = SPACE_PAGE_COMPONENTS[segment];
+      const element = (
+        <RequirePermission permission={permission}>
+          <Page />
+        </RequirePermission>
+      );
+      return segment === '' ? { index: true, element } : { path: segment, element };
+    }),
+  },
   // Department tools: the sidebar lists only tools switched on and permitted (/api/department-tools); the page and the
   // server's /api/modules/{key}/ check enforce the same. Each tool's layout (ToolLayout) turns away a tool that is off
   // or not permitted; a /tools/ path without a built tool is the not-found page.

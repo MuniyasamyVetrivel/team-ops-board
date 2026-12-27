@@ -41,6 +41,8 @@ public enum AuditAction {
 	TASK_CREATED,
 	TASK_ASSIGNED,
 	TASK_STATUS_CHANGED,
+	/** Someone pressed Notify: the assignee was reminded about the task. */
+	TASK_REMINDER_SENT,
 	/** Moved to the recycle bin. */
 	TASK_DELETED,
 	TICKET_CREATED,

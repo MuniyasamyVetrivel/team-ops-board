@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { hasPermission, isSuperAdmin } from '@/features/auth/permissions';
 import { useAuth } from '@/features/auth/use-auth';
 import { useDepartments } from '@/features/departments/api';
+import { useDepartmentSpace } from '@/features/departments/spaces';
 import { useTeamDirectory } from '@/features/team/api';
 import { applyServerErrors } from '@/lib/api/form-errors';
 
@@ -34,6 +35,7 @@ const createTaskSchema = z
     dueDate: z.string(),
     estimatedHours: z.string().refine((v) => v === '' || (Number(v) >= 0 && Number(v) <= 9999), 'Enter 0–9999 hours'),
     tags: z.string(),
+    timerEndsAt: z.string().refine((v) => v === '' || new Date(v).getTime() > Date.now(), 'The timer must end in the future'),
   })
   .refine((v) => !v.startDate || !v.dueDate || v.dueDate >= v.startDate, {
     path: ['dueDate'],
@@ -64,6 +66,7 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated, assignToMe = f
 
 function CreateTaskForm({ assignToMe, onCancel, onCreated }: { assignToMe: boolean; onCancel: () => void; onCreated: (task: TaskDetail) => void }) {
   const { user } = useAuth();
+  const space = useDepartmentSpace();
   const departments = useDepartments();
   const projects = useProjectOptions();
   const canAssignOthers = hasPermission(user, 'TASK_ASSIGN');
@@ -76,7 +79,7 @@ function CreateTaskForm({ assignToMe, onCancel, onCreated }: { assignToMe: boole
     defaultValues: {
       title: '',
       description: '',
-      departmentId: user ? String(user.department.id) : '',
+      departmentId: space ? String(space.id) : user ? String(user.department.id) : '',
       projectId: '',
       assigneeId: assignToMe && user ? String(user.id) : '',
       priority: 'MEDIUM',
@@ -84,6 +87,7 @@ function CreateTaskForm({ assignToMe, onCancel, onCreated }: { assignToMe: boole
       dueDate: '',
       estimatedHours: '',
       tags: '',
+      timerEndsAt: '',
     },
   });
 
@@ -105,6 +109,7 @@ function CreateTaskForm({ assignToMe, onCancel, onCreated }: { assignToMe: boole
         dueDate: values.dueDate || null,
         estimatedHours: values.estimatedHours === '' ? null : Number(values.estimatedHours),
         tags: values.tags.split(',').map((t) => t.trim()).filter(Boolean),
+        timerEndsAt: values.timerEndsAt ? new Date(values.timerEndsAt).toISOString() : null,
       });
       toast.success(`${created.code} created`);
       onCreated(created);
@@ -184,6 +189,11 @@ function CreateTaskForm({ assignToMe, onCancel, onCreated }: { assignToMe: boole
           <FormField id="tags" label="Tags" hint="Comma separated">
             <Input id="tags" placeholder="client, documentation" {...register('tags')} />
           </FormField>
+          {isSuperAdmin(user) && (
+            <FormField id="timerEndsAt" label="Countdown timer ends" hint="Everyone on the task sees the time left" error={errors.timerEndsAt?.message}>
+              <Input id="timerEndsAt" type="datetime-local" aria-invalid={errors.timerEndsAt ? true : undefined} {...register('timerEndsAt')} />
+            </FormField>
+          )}
         </div>
       </DialogBody>
       <DialogFooter>

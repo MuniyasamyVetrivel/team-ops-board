@@ -1,5 +1,7 @@
 package com.teamops.notification.service;
 
+import java.time.Duration;
+
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -15,6 +17,7 @@ import com.teamops.notification.entity.Notification;
 import com.teamops.notification.entity.NotificationType;
 import com.teamops.notification.repository.NotificationRepository;
 import com.teamops.task.event.TaskAssignedEvent;
+import com.teamops.task.event.TaskReminderRequestedEvent;
 
 import lombok.RequiredArgsConstructor;
 
@@ -27,6 +30,8 @@ import lombok.RequiredArgsConstructor;
 public class NotificationService {
 
 	public static final String ENTITY_TASK = "TASK";
+
+	public static final String ENTITY_PROJECT = "PROJECT";
 
 	public static final String ENTITY_TICKET = "TICKET";
 
@@ -50,6 +55,9 @@ public class NotificationService {
 
 	/** A Finance Tracker tool or licence (renewal reminders). */
 	public static final String ENTITY_FINANCE_LICENCE = "FINANCE_LICENCE";
+
+	/** The Notify button may be pressed again for the same person and task after this long. */
+	static final Duration REMINDER_PAUSE = Duration.ofMinutes(1);
 
 	private final NotificationRepository repository;
 
@@ -105,6 +113,20 @@ public class NotificationService {
 		}
 		notify(event.assigneeId(), NotificationType.TASK_ASSIGNED, event.code() + " assigned to you",
 				event.actorName() + " assigned you \"" + event.title() + "\"", ENTITY_TASK, event.taskId(), null);
+	}
+
+	/** The Notify button. Pressing it again straight away is refused, so nobody is flooded. */
+	@EventListener
+	public void onTaskReminderRequested(TaskReminderRequestedEvent event) {
+		if (repository.existsByUserIdAndTypeAndEntityIdAndCreatedAtAfter(event.assigneeId(),
+				NotificationType.TASK_REMINDER, event.taskId(), calendar.now().minus(REMINDER_PAUSE))) {
+			throw ApiException.conflict("ALREADY_NOTIFIED",
+					"They were just notified about this task. Wait a minute before sending another reminder.");
+		}
+		String body = event.actorName() + (event.message() == null ? " is reminding you about \"" + event.title() + "\""
+				: ": " + event.message());
+		notify(event.assigneeId(), NotificationType.TASK_REMINDER, "Reminder: " + event.code(), body, ENTITY_TASK,
+				event.taskId(), null);
 	}
 
 	static String truncate(String value, int max) {

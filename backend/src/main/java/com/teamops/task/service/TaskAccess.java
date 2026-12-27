@@ -15,6 +15,10 @@ import com.teamops.user.entity.User;
  * can view and comment only.</li>
  * <li><b>Assign others</b> (TASK_ASSIGN): only to people within the actor's scope. Anyone who can edit may take a
  * task themselves.</li>
+ * <li><b>Start and due date</b>: locked once the task has been assigned (even if it is unassigned again); from then on
+ * only a Super Admin changes them. Until then, anyone who can edit.</li>
+ * <li><b>Countdown timer</b>: Super Admin only.</li>
+ * <li><b>Notify the assignee</b>: anyone who can edit the task and either assigns work (TASK_ASSIGN) or created it.</li>
  * <li><b>Cancel</b> (TASK_DELETE): Super Admin or a manager of the task's department, or its assignee/creator.</li>
  * </ul>
  */
@@ -44,6 +48,21 @@ public record TaskAccess(AuthenticatedUser actor, AccessScope scope) {
 		return actor.hasPermission(TASK_DELETE) && manages(task);
 	}
 
+	/** @param everAssigned whether the task has, or has had, an assignee */
+	public boolean canEditDates(Task task, boolean everAssigned) {
+		return canEdit(task) && (actor.isSuperAdmin() || !everAssigned);
+	}
+
+	public boolean canSetTimer() {
+		return actor.isSuperAdmin();
+	}
+
+	/** There must be someone else to notify, and work left to do. */
+	public boolean canNotify(Task task) {
+		return canEdit(task) && task.getStatus().isActive() && task.getAssignee() != null && !task.isAssignedTo(me())
+				&& (actor.hasPermission(TASK_ASSIGN) || task.isCreatedBy(me()));
+	}
+
 	/** {@code target == null} means unassign. */
 	public boolean canAssign(Task task, User target) {
 		if (!canEdit(task)) {
@@ -66,10 +85,11 @@ public record TaskAccess(AuthenticatedUser actor, AccessScope scope) {
 		return target == null || target.getId().equals(me()) || canAssignOthersTo(target);
 	}
 
-	public TaskPermissions permissions(Task task) {
+	public TaskPermissions permissions(Task task, boolean everAssigned) {
 		boolean canEdit = canEdit(task);
 		return new TaskPermissions(canEdit, canEdit && actor.hasPermission(TASK_ASSIGN), canCancel(task),
-				canView(task), canView(task));
+				canView(task), canView(task), canEditDates(task, everAssigned), canSetTimer() && canEdit(task),
+				canNotify(task));
 	}
 
 	private boolean canAssignOthersTo(User target) {

@@ -182,6 +182,18 @@ class DepartmentModulesIT {
 		as(viewer, get("/api/department-tools")).andExpect(status().isOk())
 			.andExpect(jsonPath("$[?(@.key == 'it-probe')].canEdit").value(false));
 		as(viewer, get("/api/modules/it-probe/items")).andExpect(status().isOk());
+
+		// Sidebar sections: your own departments (primary and memberships) with their tools; all for the Super Admin.
+		as(viewer, get("/api/department-spaces")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(1))
+			.andExpect(jsonPath("$[0].id").value(departmentA))
+			.andExpect(jsonPath("$[0].tools[*].key", hasItem(KEY)));
+		as(member, get("/api/department-spaces")).andExpect(jsonPath("$.length()").value(2));
+		as(adminToken, get("/api/department-spaces"))
+			.andExpect(jsonPath("$[?(@.code == 'FINANCE')].name").value("Finance & Accounting"))
+			.andExpect(jsonPath("$[?(@.code == 'DATA')].name").value("Data & Analytics"))
+			.andExpect(jsonPath("$[?(@.code == 'HR')].name").value("People & Human Resources (HR)"))
+			.andExpect(jsonPath("$[?(@.id == %d)].tools[*]".formatted(departmentB)).isEmpty());
 		as(viewer, post("/api/modules/it-probe/items")).andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
 		as(member, get("/api/modules/it-probe/items")).andExpect(status().isOk());

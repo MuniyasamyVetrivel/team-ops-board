@@ -1,10 +1,10 @@
 package com.teamops.notification.service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.teamops.common.config.BusinessCalendar;
 import com.teamops.notification.entity.NotificationType;
-import com.teamops.notification.repository.NotificationRepository;
+import com.teamops.notification.service.ReminderSender.Reminder;
 import com.teamops.task.entity.TaskStatus;
 import com.teamops.task.repository.TaskReminderRow;
 import com.teamops.task.repository.TaskRepository;
@@ -21,9 +21,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Daily "task due soon" and "task overdue" reminders (brief section 65). Each reminder carries a dedup key made of
- * type, task, due date and assignee, so re-running the job never sends a duplicate, while a new due date or a new
- * assignee gets a fresh reminder.
+ * Task reminders (brief section 65): "due soon" and "overdue" once a day, and "time is up" within a minute of a
+ * countdown timer running out. They go to the assignee, whoever created the task and the Super Admins.
  */
 @Slf4j
 @Service
@@ -33,13 +32,12 @@ public class TaskReminderService {
 	/** Due today or tomorrow counts as "due soon". */
 	static final int DUE_SOON_DAYS = 1;
 
-	private static final int KEY_BATCH = 500;
+	/** How far back a timer that ran out while the server was down is still reported. */
+	static final Duration TIMER_LOOKBACK = Duration.ofDays(7);
 
 	private final TaskRepository taskRepository;
 
-	private final NotificationRepository notificationRepository;
-
-	private final NotificationService notificationService;
+	private final ReminderSender sender;
 
 	private final BusinessCalendar calendar;
 
@@ -51,53 +49,68 @@ public class TaskReminderService {
 		}
 	}
 
+	@Scheduled(cron = "${app.notifications.timer-cron:0 * * * * *}", zone = "${app.time-zone:Asia/Kolkata}")
+	public void scheduledTimerRun() {
+		int sent = sendTimerReminders();
+		if (sent > 0) {
+			log.info("Sent {} task timer reminders", sent);
+		}
+	}
+
 	/** Returns the number of reminders created. */
 	@Transactional
 	public int sendDueReminders() {
 		LocalDate today = calendar.today();
-		List<TaskReminderRow> candidates = taskRepository.findReminderCandidates(TaskStatus.ACTIVE,
+		List<TaskReminderRow> tasks = taskRepository.findReminderCandidates(TaskStatus.ACTIVE,
 				today.plusDays(DUE_SOON_DAYS));
-		Set<String> existing = existingKeys(candidates.stream().map(row -> dedupKey(row, today)).toList());
-		int sent = 0;
-		for (TaskReminderRow row : candidates) {
-			String key = dedupKey(row, today);
-			if (!existing.add(key)) {
-				continue;
-			}
-			boolean overdue = row.getDueDate().isBefore(today);
-			notificationService.notify(row.getAssigneeId(),
-					overdue ? NotificationType.TASK_OVERDUE : NotificationType.TASK_DUE_SOON,
-					row.getCode() + (overdue ? " is overdue" : row.getDueDate().isEqual(today) ? " is due today"
-							: " is due tomorrow"),
-					row.getTitle(), NotificationService.ENTITY_TASK, row.getId(), key);
-			sent++;
+		if (tasks.isEmpty()) {
+			return 0;
 		}
-		return sent;
+		List<Reminder> reminders = new ArrayList<>();
+		List<Long> admins = sender.adminIds();
+		for (TaskReminderRow task : tasks) {
+			boolean overdue = task.getDueDate().isBefore(today);
+			String title = task.getCode() + (overdue ? " is overdue"
+					: task.getDueDate().isEqual(today) ? " is due today" : " is due tomorrow");
+			add(reminders, admins, task, overdue ? NotificationType.TASK_OVERDUE : NotificationType.TASK_DUE_SOON, title,
+					task.getDueDate().toString());
+		}
+		return sender.send(reminders);
 	}
 
-	static NotificationType typeFor(LocalDate dueDate, LocalDate today) {
-		return dueDate.isBefore(today) ? NotificationType.TASK_OVERDUE : NotificationType.TASK_DUE_SOON;
+	/** Returns the number of reminders created. */
+	@Transactional
+	public int sendTimerReminders() {
+		Instant now = calendar.now();
+		List<TaskReminderRow> tasks = taskRepository.findEndedTimers(TaskStatus.ACTIVE, now.minus(TIMER_LOOKBACK), now);
+		if (tasks.isEmpty()) {
+			return 0;
+		}
+		List<Reminder> reminders = new ArrayList<>();
+		List<Long> admins = sender.adminIds();
+		for (TaskReminderRow task : tasks) {
+			add(reminders, admins, task, NotificationType.TASK_TIMER_ENDED, "Time is up for " + task.getCode(),
+					String.valueOf(task.getTimerEndsAt().getEpochSecond()));
+		}
+		return sender.send(reminders);
 	}
 
-	static String dedupKey(TaskReminderRow row, LocalDate today) {
-		return typeFor(row.getDueDate(), today) + ":" + row.getId() + ":" + row.getDueDate() + ":"
-				+ row.getAssigneeId();
+	private static void add(List<Reminder> reminders, List<Long> admins, TaskReminderRow task, NotificationType type,
+			String title, String when) {
+		for (Long userId : ReminderSender.recipients(admins, task.getAssigneeId(), task.getCreatorId())) {
+			String body = userId.equals(task.getAssigneeId()) ? task.getTitle()
+					: task.getTitle() + " · " + assigneeText(task);
+			reminders.add(new Reminder(userId, type, title, body, NotificationService.ENTITY_TASK, task.getId(),
+					task.getId() + ":" + when));
+		}
 	}
 
-	private Set<String> existingKeys(List<String> keys) {
-		Set<String> existing = new HashSet<>();
-		List<String> batch = new ArrayList<>(KEY_BATCH);
-		for (String key : keys) {
-			batch.add(key);
-			if (batch.size() == KEY_BATCH) {
-				existing.addAll(notificationRepository.findExistingDedupKeys(batch));
-				batch.clear();
-			}
+	private static String assigneeText(TaskReminderRow task) {
+		if (task.getAssigneeId() == null) {
+			return "unassigned";
 		}
-		if (!batch.isEmpty()) {
-			existing.addAll(notificationRepository.findExistingDedupKeys(batch));
-		}
-		return existing;
+		String lastName = task.getAssigneeLastName() == null ? "" : task.getAssigneeLastName();
+		return "assigned to " + (task.getAssigneeFirstName() + " " + lastName).trim();
 	}
 
 }

@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { isSuperAdmin } from '@/features/auth/permissions';
 import { useAuth } from '@/features/auth/use-auth';
 import { useDepartments } from '@/features/departments/api';
+import { useDepartmentSpace } from '@/features/departments/spaces';
 import { useTeamDirectory } from '@/features/team/api';
 import { applyServerErrors } from '@/lib/api/form-errors';
 
@@ -67,6 +68,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSaved }: Proj
 
 function ProjectForm({ project, onCancel, onSaved }: { project?: ProjectDetail; onCancel: () => void; onSaved: (project: ProjectDetail) => void }) {
   const { user } = useAuth();
+  const space = useDepartmentSpace();
   const departments = useDepartments();
   const people = useTeamDirectory({ status: 'ACTIVE', size: 100, sort: 'name,asc' });
   const create = useCreateProject();
@@ -79,7 +81,7 @@ function ProjectForm({ project, onCancel, onSaved }: { project?: ProjectDetail; 
     defaultValues: {
       name: project?.name ?? '',
       description: project?.description ?? '',
-      departmentId: String(project?.department.id ?? user?.department.id ?? ''),
+      departmentId: String(project?.department.id ?? space?.id ?? user?.department.id ?? ''),
       ownerId: String(project?.owner?.id ?? user?.id ?? ''),
       startDate: project?.startDate ?? '',
       endDate: project?.endDate ?? '',

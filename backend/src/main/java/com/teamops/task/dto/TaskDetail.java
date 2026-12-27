@@ -34,6 +34,7 @@ public record TaskDetail(
 		LocalDate startDate,
 		LocalDate dueDate,
 		DueState dueState,
+		Instant timerEndsAt,
 		BigDecimal estimatedHours,
 		BigDecimal actualHours,
 		Instant completedAt,

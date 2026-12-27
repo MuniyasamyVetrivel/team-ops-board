@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { hasPermission } from '@/features/auth/permissions';
 import { useAuth } from '@/features/auth/use-auth';
 import { useDepartments } from '@/features/departments/api';
+import { useDepartmentFilter } from '@/features/departments/spaces';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 import { useInitialSearch } from '@/lib/use-initial-search';
@@ -45,7 +46,7 @@ export default function ProjectsPage() {
   const initialSearch = useInitialSearch();
   const [search, setSearch] = useState(initialSearch);
   const [statusPreset, setStatusPreset] = useState('open');
-  const [departmentId, setDepartmentId] = useState('');
+  const { space, departmentId, setDepartmentId } = useDepartmentFilter();
   const [sort, setSort] = useState(SORTS[0]!.value);
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
@@ -67,7 +68,7 @@ export default function ProjectsPage() {
     };
   }
 
-  const filtered = Boolean(search || statusPreset !== 'open' || departmentId);
+  const filtered = Boolean(search || statusPreset !== 'open' || (!space && departmentId));
 
   return (
     <div className="space-y-6">
@@ -93,14 +94,16 @@ export default function ProjectsPage() {
               </option>
             ))}
           </Select>
-          <Select aria-label="Department" value={departmentId} onChange={(e) => filter(setDepartmentId)(e.target.value)}>
-            <option value="">All departments</option>
-            {departments.data?.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </Select>
+          {!space && (
+            <Select aria-label="Department" value={departmentId} onChange={(e) => filter(setDepartmentId)(e.target.value)}>
+              <option value="">All departments</option>
+              {departments.data?.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
+          )}
           <Select aria-label="Sort" value={sort} onChange={(e) => filter(setSort)(e.target.value)}>
             {SORTS.map((o) => (
               <option key={o.value} value={o.value}>

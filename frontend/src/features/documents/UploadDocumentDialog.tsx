@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { isSuperAdmin } from '@/features/auth/permissions';
 import { useAuth } from '@/features/auth/use-auth';
 import { useDepartments } from '@/features/departments/api';
+import { useDepartmentSpace } from '@/features/departments/spaces';
 import { useProjectOptions } from '@/features/tasks/api';
 import { applyServerErrors } from '@/lib/api/form-errors';
 import { ACCEPTED_UPLOADS, MAX_UPLOAD_BYTES } from '@/lib/uploads';
@@ -53,6 +54,7 @@ export function UploadDocumentDialog({ open, onOpenChange, onUploaded }: { open:
 
 function UploadForm({ onCancel, onUploaded }: { onCancel: () => void; onUploaded: (document: DocumentDetail) => void }) {
   const { user } = useAuth();
+  const space = useDepartmentSpace();
   const departments = useDepartments();
   const projects = useProjectOptions();
   const upload = useUploadDocument();
@@ -60,7 +62,7 @@ function UploadForm({ onCancel, onUploaded }: { onCancel: () => void; onUploaded
   const companyWide = isSuperAdmin(user);
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<UploadValues>({
     resolver: zodResolver(uploadSchema),
-    defaultValues: { name: '', description: '', departmentId: companyWide ? '' : String(user?.department.id ?? ''), projectId: '' },
+    defaultValues: { name: '', description: '', departmentId: space ? String(space.id) : companyWide ? '' : String(user?.department.id ?? ''), projectId: '' },
   });
 
   const onSubmit = handleSubmit(async (values) => {

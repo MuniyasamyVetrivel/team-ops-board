@@ -39,6 +39,7 @@ import com.teamops.common.security.JwtTokenService;
 import com.teamops.common.security.UserPrincipalService;
 import com.teamops.module.dto.ModuleDtos.ModuleSettings;
 import com.teamops.module.dto.ModuleDtos.Tool;
+import com.teamops.module.service.DepartmentSpaceService;
 import com.teamops.module.service.ModuleAccessService;
 import com.teamops.module.service.ModuleAdminService;
 import com.teamops.support.SecuritySliceTest;
@@ -68,6 +69,9 @@ class ModuleApiSecurityTest {
 
 	@MockitoBean
 	private ModuleAdminService moduleAdmin;
+
+	@MockitoBean
+	private DepartmentSpaceService departmentSpaces;
 
 	@Autowired
 	private ProbeController probe;

@@ -38,6 +38,8 @@ export interface TaskListItem {
   assignee: UserSummary | null;
   dueDate: string | null;
   dueState: DueState;
+  /** When the countdown a Super Admin set runs out (an instant); null without a timer. */
+  timerEndsAt: string | null;
   estimatedHours: number | null;
   completedAt: string | null;
   updatedAt: string;
@@ -92,6 +94,10 @@ export interface TaskPermissions {
   canCancel: boolean;
   canComment: boolean;
   canWatch: boolean;
+  /** Start and due date: locked once the task was assigned, except for a Super Admin. */
+  canEditDates: boolean;
+  canSetTimer: boolean;
+  canNotify: boolean;
 }
 
 /** Mirrors com.teamops.task.dto.TaskDetail. Send `version` back on edits. */
@@ -109,6 +115,7 @@ export interface TaskDetail {
   startDate: string | null;
   dueDate: string | null;
   dueState: DueState;
+  timerEndsAt: string | null;
   estimatedHours: number | null;
   actualHours: number | null;
   completedAt: string | null;
@@ -162,6 +169,8 @@ export interface CreateTaskInput {
   dueDate?: string | null;
   estimatedHours?: number | null;
   tags?: string[];
+  /** Super Admin only. */
+  timerEndsAt?: string | null;
 }
 
 export interface UpdateTaskInput {

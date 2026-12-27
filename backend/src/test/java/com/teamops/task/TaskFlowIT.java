@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +37,8 @@ import org.springframework.test.web.servlet.request.AbstractMockHttpServletReque
 import com.jayway.jsonpath.JsonPath;
 import com.teamops.common.config.BusinessCalendar;
 import com.teamops.department.repository.DepartmentRepository;
+import com.teamops.notification.service.DeadlineReminderService;
+import com.teamops.notification.service.TaskReminderService;
 import com.teamops.support.IntegrationUsers;
 import com.teamops.task.repository.TaskRepository;
 import com.teamops.user.entity.RoleCodes;
@@ -48,7 +51,7 @@ import com.teamops.user.service.UserService;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = { "app.dev-seed.enabled=false", "app.storage.dir=target/it-uploads" })
+@TestPropertySource(properties = { "app.dev-seed.enabled=false", "app.scheduling.enabled=false", "app.storage.dir=target/it-uploads" })
 class TaskFlowIT {
 
 	@Autowired
@@ -72,17 +75,27 @@ class TaskFlowIT {
 	@Autowired
 	private BusinessCalendar calendar;
 
+	@Autowired
+	private TaskReminderService reminders;
+
+	@Autowired
+	private DeadlineReminderService deadlineReminders;
+
 	private IntegrationUsers users;
 
 	private final List<Long> tasks = new ArrayList<>();
 
 	private Long departmentId;
 
+	private Long adminId;
+
 	private Long managerId;
 
 	private Long employeeId;
 
 	private Long outsiderId;
+
+	private String adminToken;
 
 	private String managerToken;
 
@@ -93,8 +106,9 @@ class TaskFlowIT {
 	@BeforeEach
 	void setUp() throws Exception {
 		users = new IntegrationUsers(userService, userRepository, departmentRepository);
-		Long adminId = users.create("IT", RoleCodes.SUPER_ADMIN);
-		String adminToken = login(users.email(adminId));
+		Long createdAdminId = users.create("IT", RoleCodes.SUPER_ADMIN);
+		adminId = createdAdminId;
+		adminToken = login(users.email(adminId));
 		String code = "TSK_" + Long.toHexString(System.nanoTime()).toUpperCase();
 		String body = as(adminToken, post("/api/departments").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"name\":\"Tasks %s\",\"code\":\"%s\"}".formatted(code, code)))
@@ -190,6 +204,10 @@ class TaskFlowIT {
 				""";
 		as(employeeToken, put("/api/tasks/" + taskId).contentType(MediaType.APPLICATION_JSON)
 			.content(update.formatted(version, departmentId, today.plusDays(3))))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("TASK_DATES_LOCKED"));
+		as(adminToken, put("/api/tasks/" + taskId).contentType(MediaType.APPLICATION_JSON)
+			.content(update.formatted(version, departmentId, today.plusDays(3))))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.priority").value("URGENT"))
 			.andExpect(jsonPath("$.dueState").value("DUE_SOON"));
@@ -258,6 +276,68 @@ class TaskFlowIT {
 		as(employeeToken, get("/api/tasks").param("departmentId", departmentId.toString()))
 			.andExpect(jsonPath("$.totalElements").value(1))
 			.andExpect(jsonPath("$.content[*].title", not(hasItem("Second"))));
+	}
+
+	@Test
+	void timerNotifyAndDeadlineReminders() throws Exception {
+		LocalDate today = calendar.today();
+		Long taskId = create(managerToken, "{\"title\":\"Send invoice\",\"departmentId\":%d,\"assigneeId\":%d,\"dueDate\":\"%s\"}"
+			.formatted(departmentId, employeeId, today.minusDays(1)));
+
+		// Only a Super Admin sets the timer; everyone who sees the task sees it.
+		String timer = "{\"endsAt\":\"%s\"}".formatted(Instant.now().plusSeconds(3600));
+		as(managerToken, put("/api/tasks/%d/timer".formatted(taskId)).contentType(MediaType.APPLICATION_JSON)
+			.content(timer)).andExpect(status().isForbidden());
+		as(adminToken, put("/api/tasks/%d/timer".formatted(taskId)).contentType(MediaType.APPLICATION_JSON)
+			.content(timer)).andExpect(status().isOk());
+		as(employeeToken, get("/api/tasks/" + taskId)).andExpect(jsonPath("$.timerEndsAt").exists())
+			.andExpect(jsonPath("$.permissions.canSetTimer").value(false))
+			.andExpect(jsonPath("$.permissions.canEditDates").value(false));
+
+		// The Notify button reminds the assignee, but not twice in a row.
+		as(managerToken, post("/api/tasks/%d/notify".formatted(taskId)).contentType(MediaType.APPLICATION_JSON)
+			.content("{\"message\":\"Today please\"}")).andExpect(status().isNoContent());
+		as(managerToken, post("/api/tasks/%d/notify".formatted(taskId)).contentType(MediaType.APPLICATION_JSON)
+			.content("{}")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_NOTIFIED"));
+		assertThat(notifications(employeeId, "TASK_REMINDER", taskId)).isEqualTo(1);
+
+		// Overdue and "time is up" go to the assignee, the creator and the Super Admin, once.
+		jdbc.update("update tasks set timer_ends_at = ? where id = ?",
+				java.sql.Timestamp.from(Instant.now().minusSeconds(60)), taskId);
+		for (int run = 0; run < 2; run++) {
+			reminders.sendDueReminders();
+			reminders.sendTimerReminders();
+		}
+		for (Long userId : List.of(employeeId, managerId, adminId)) {
+			assertThat(notifications(userId, "TASK_OVERDUE", taskId)).isEqualTo(1);
+			assertThat(notifications(userId, "TASK_TIMER_ENDED", taskId)).isEqualTo(1);
+		}
+
+		// Projects past their end date reach the owner and the Super Admin.
+		String code = "P" + Long.toHexString(System.nanoTime());
+		jdbc.update("insert into projects (code, name, department_id, owner_id, end_date, status) "
+				+ "values (?, 'Launch', ?, ?, ?, 'ACTIVE')", code, departmentId, managerId, today.minusDays(2));
+		Long projectId = jdbc.queryForObject("select id from projects where code = ?", Long.class, code);
+		try {
+			jdbc.update("insert into project_milestones (project_id, name, due_date, status) "
+					+ "values (?, 'Beta', ?, 'PLANNED')", projectId, today);
+			deadlineReminders.sendDeadlineReminders();
+			deadlineReminders.sendDeadlineReminders();
+			deadlineReminders.sendTicketReminders();
+			for (Long userId : List.of(managerId, adminId)) {
+				assertThat(notifications(userId, "DEADLINE_OVERDUE", projectId)).isEqualTo(1);
+				assertThat(notifications(userId, "DEADLINE_DUE_SOON", projectId)).as("the milestone").isEqualTo(1);
+			}
+			assertThat(notifications(employeeId, "DEADLINE_OVERDUE", projectId)).isZero();
+		}
+		finally {
+			jdbc.update("delete from projects where id = ?", projectId);
+		}
+	}
+
+	private int notifications(Long userId, String type, Long entityId) {
+		return jdbc.queryForObject("select count(*) from notifications where user_id = ? and type = ? and entity_id = ?",
+				Integer.class, userId, type, entityId);
 	}
 
 	@Test

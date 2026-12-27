@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { hasPermission } from '@/features/auth/permissions';
 import { useAuth } from '@/features/auth/use-auth';
 import { useDepartments } from '@/features/departments/api';
+import { useDepartmentFilter } from '@/features/departments/spaces';
 import { formatBytes, formatRelative } from '@/lib/format';
 import { useIdParam } from '@/lib/use-id-param';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -28,7 +29,7 @@ export default function DocumentsPage() {
   const { user } = useAuth();
   const departments = useDepartments();
   const [search, setSearch] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
+  const { space, departmentId, setDepartmentId } = useDepartmentFilter();
   const [page, setPage] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [documentId, setDocumentId] = useIdParam('document');
@@ -52,14 +53,16 @@ export default function DocumentsPage() {
       <Card>
         <div className="flex flex-col gap-3 border-b px-6 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:*:w-auto! sm:*:min-w-40 sm:[&>*:first-child]:min-w-64 sm:[&>*:first-child]:flex-1">
           <SearchInput placeholder="Search name or description" aria-label="Search documents" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
-          <Select aria-label="Department" value={departmentId} onChange={(e) => { setDepartmentId(e.target.value); setPage(0); }}>
-            <option value="">All departments</option>
-            {departments.data?.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </Select>
+          {!space && (
+            <Select aria-label="Department" value={departmentId} onChange={(e) => { setDepartmentId(e.target.value); setPage(0); }}>
+              <option value="">All departments</option>
+              {departments.data?.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
+          )}
         </div>
         {documents.isPending ? (
           <div className="space-y-3 p-4" role="status" aria-label="Loading documents">
@@ -70,7 +73,7 @@ export default function DocumentsPage() {
         ) : documents.isError ? (
           <ErrorState error={documents.error} title="Couldn't load documents" onRetry={() => void documents.refetch()} />
         ) : documents.data.content.length === 0 ? (
-          <EmptyState icon={FileText} title={search || departmentId ? 'No documents match these filters' : 'No documents yet'} />
+          <EmptyState icon={FileText} title={search || (!space && departmentId) ? 'No documents match these filters' : 'No documents yet'} />
         ) : (
           <>
             <Table>

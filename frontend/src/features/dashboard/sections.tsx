@@ -6,6 +6,7 @@ import { UserAvatar, UserCell } from '@/components/common/UserAvatar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DueBadge, PriorityIndicator } from '@/features/tasks/TaskBadges';
 import { historyLabel, historyValue } from '@/features/tasks/task-meta';
+import { TaskTimer } from '@/features/tasks/TaskTimer';
 import type { TaskListItem } from '@/features/tasks/types';
 import type { WorkloadRow } from '@/features/workload/api';
 import { WorkloadLevelBadge, WorkloadMeter } from '@/features/workload/WorkloadMeter';
@@ -36,7 +37,10 @@ export function TaskList({ tasks, empty, emptyIcon, onOpen, showAssignee }: { ta
                 )}
               </p>
             </div>
-            <DueBadge dueDate={task.dueDate} state={task.dueState} />
+            <span className="flex flex-col items-end gap-1">
+              <DueBadge dueDate={task.dueDate} state={task.dueState} />
+              <TaskTimer endsAt={task.timerEndsAt} status={task.status} />
+            </span>
           </button>
         </li>
       ))}

@@ -6,7 +6,7 @@ import { contractHref } from '@/features/vendors/vendor-paths';
 import { api } from '@/lib/api/client';
 import type { PageResponse } from '@/lib/api/types';
 
-export type NotificationType = 'TASK_ASSIGNED' | 'TASK_DUE_SOON' | 'TASK_OVERDUE' | 'TICKET_ASSIGNED' | 'TICKET_UPDATED' | 'TICKET_REPLY' | 'APPROVAL_REQUIRED' | 'APPROVAL_DECIDED' | 'ANNOUNCEMENT_PUBLISHED' | 'OCCASION_REMINDER' | 'BENCH_ROLL_OFF' | 'CONTRACT_RENEWAL' | 'LICENCE_RENEWAL';
+export type NotificationType = 'TASK_ASSIGNED' | 'TASK_DUE_SOON' | 'TASK_OVERDUE' | 'TASK_REMINDER' | 'TASK_TIMER_ENDED' | 'DEADLINE_DUE_SOON' | 'DEADLINE_OVERDUE' | 'TICKET_ASSIGNED' | 'TICKET_UPDATED' | 'TICKET_REPLY' | 'TICKET_OVERDUE' | 'APPROVAL_REQUIRED' | 'APPROVAL_DECIDED' | 'ANNOUNCEMENT_PUBLISHED' | 'OCCASION_REMINDER' | 'BENCH_ROLL_OFF' | 'CONTRACT_RENEWAL' | 'LICENCE_RENEWAL';
 
 /** Mirrors com.teamops.notification.dto.NotificationResponse. */
 export interface AppNotification {
@@ -28,6 +28,7 @@ export interface UnreadCount {
 export function notificationHref(notification: AppNotification): string | null {
   if (notification.entityId === null) return null;
   if (notification.entityType === 'TASK') return `/tasks?task=${notification.entityId}`;
+  if (notification.entityType === 'PROJECT') return `/projects/${notification.entityId}`;
   if (notification.entityType === 'TICKET') return `/tickets?ticket=${notification.entityId}`;
   if (notification.entityType === 'APPROVAL') return `/approvals?approval=${notification.entityId}`;
   if (notification.entityType === 'ANNOUNCEMENT') return '/announcements';
@@ -59,13 +60,14 @@ export function useUnreadCount() {
   });
 }
 
-export function useNotifications(unreadOnly: boolean, enabled = true) {
+export function useNotifications(unreadOnly: boolean, enabled = true, refetchInterval?: number) {
   return useQuery({
     queryKey: notificationKeys.list(unreadOnly),
     queryFn: async () =>
       (await api.get<PageResponse<AppNotification>>('/notifications', { params: { unread: unreadOnly, size: 20 } })).data,
     placeholderData: keepPreviousData,
     enabled,
+    refetchInterval,
   });
 }
 

@@ -46,14 +46,26 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
 
 	/** Active tasks with an active assignee, due on or before {@code until} (overdue included). */
 	@Query("""
-			select t.id as id, t.code as code, t.title as title, t.assignee.id as assigneeId, t.dueDate as dueDate
-			from Task t
+			select t.id as id, t.code as code, t.title as title, a.id as assigneeId, a.firstName as assigneeFirstName,
+			  a.lastName as assigneeLastName, c.id as creatorId, t.dueDate as dueDate, t.timerEndsAt as timerEndsAt
+			from Task t join t.assignee a left join t.createdBy c
 			where t.status in :active and t.dueDate <= :until
-			  and t.assignee.status = com.teamops.user.entity.UserStatus.ACTIVE
+			  and a.status = com.teamops.user.entity.UserStatus.ACTIVE
 			order by t.dueDate, t.id
 			""")
 	List<TaskReminderRow> findReminderCandidates(@Param("active") Collection<TaskStatus> active,
 			@Param("until") LocalDate until);
+
+	/** Active tasks whose countdown timer ran out in (from, to]. */
+	@Query("""
+			select t.id as id, t.code as code, t.title as title, a.id as assigneeId, a.firstName as assigneeFirstName,
+			  a.lastName as assigneeLastName, c.id as creatorId, t.dueDate as dueDate, t.timerEndsAt as timerEndsAt
+			from Task t left join t.assignee a left join t.createdBy c
+			where t.status in :active and t.timerEndsAt > :from and t.timerEndsAt <= :to
+			order by t.timerEndsAt, t.id
+			""")
+	List<TaskReminderRow> findEndedTimers(@Param("active") Collection<TaskStatus> active, @Param("from") Instant from,
+			@Param("to") Instant to);
 
 	/** Is {@code from} (transitively) depending on {@code to}? Used to reject dependency cycles. */
 	@Query(value = """

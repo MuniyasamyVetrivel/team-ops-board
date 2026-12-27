@@ -106,7 +106,10 @@ All run in `APP_TIME_ZONE` and can be switched off with `APP_SCHEDULING_ENABLED=
 
 | Job | Default schedule | What it does |
 |---|---|---|
-| `TaskReminderService` | `0 0 8 * * *` (`TASK_REMINDER_CRON`) | Due-soon and overdue task reminders, deduplicated per task, due date and person |
+| `TaskReminderService` | `0 0 8 * * *` (`TASK_REMINDER_CRON`) | Due-soon and overdue task reminders for the assignee, the creator and the Super Admins, deduplicated per task, due date and person |
+| `TaskReminderService` | `0 * * * * *` (`TASK_TIMER_CRON`) | "Time is up" for task countdown timers, to the same people |
+| `DeadlineReminderService` | `0 0 8 * * *` (`TASK_REMINDER_CRON`) | Project, milestone and approval deadlines, to the people responsible and the Super Admins |
+| `DeadlineReminderService` | `0 */5 * * * *` (`TICKET_OVERDUE_CRON`) | Tickets past their SLA resolution time |
 | `ActivityScheduler` | `0 10 0 * * *` (`MARKETING_ACTIVITY_CRON`) | Creates the current period's recurring-activity occurrences and their tasks |
 | `CelebrationReminderScheduler` | `0 0 8 * * *` (`CELEBRATION_REMINDER_CRON`) | Birthday, work anniversary, important day and event reminders, the Admin Settings number of days before |
 | `BenchReminderScheduler` | `0 15 8 * * *` (`BENCH_REMINDER_CRON`) | Roll-off reminders 30 and 14 days before an allocation ends, to `BENCH_VIEW` holders |

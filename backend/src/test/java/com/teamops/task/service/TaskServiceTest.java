@@ -51,6 +51,7 @@ import com.teamops.task.entity.TaskHistory;
 import com.teamops.task.entity.TaskPriority;
 import com.teamops.task.entity.TaskStatus;
 import com.teamops.task.event.TaskAssignedEvent;
+import com.teamops.task.event.TaskReminderRequestedEvent;
 import com.teamops.task.repository.TaskAttachmentRepository;
 import com.teamops.task.repository.TaskChecklistItemRepository;
 import com.teamops.task.repository.TaskCommentRepository;
@@ -121,7 +122,7 @@ class TaskServiceTest {
 	@Test
 	void createAssignsCodeDefaultsAndAudits() {
 		TaskDetail detail = service.create(new TaskRequests.CreateTask("  Fix header  ", null, null, null, 4L, null,
-				null, TODAY, new BigDecimal("3"), List.of()), employee, client);
+				null, TODAY, new BigDecimal("3"), List.of(), null), employee, client);
 
 		assertThat(detail.code()).isEqualTo("TSK-000042");
 		assertThat(detail.title()).isEqualTo("Fix header");
@@ -135,7 +136,7 @@ class TaskServiceTest {
 	@Test
 	void employeeCannotCreateInAnotherDepartment() {
 		assertError(() -> service.create(new TaskRequests.CreateTask("x", null, 7L, null, null, null, null, null, null,
-				null), employee, client), HttpStatus.FORBIDDEN, "FORBIDDEN");
+				null, null), employee, client), HttpStatus.FORBIDDEN, "FORBIDDEN");
 	}
 
 	@Test
@@ -144,13 +145,13 @@ class TaskServiceTest {
 		when(userRepository.findWithDepartmentById(41L)).thenReturn(Optional.of(colleague));
 
 		assertError(() -> service.create(new TaskRequests.CreateTask("x", null, null, null, 41L, null, null, null, null,
-				null), employee, client), HttpStatus.FORBIDDEN, "CANNOT_ASSIGN");
+				null, null), employee, client), HttpStatus.FORBIDDEN, "CANNOT_ASSIGN");
 	}
 
 	@Test
 	void dueDateBeforeStartDateIsRejected() {
 		assertError(() -> service.create(new TaskRequests.CreateTask("x", null, null, null, null, null, TODAY,
-				TODAY.minusDays(1), null, null), employee, client), HttpStatus.BAD_REQUEST, "INVALID_DATES");
+				TODAY.minusDays(1), null, null, null), employee, client), HttpStatus.BAD_REQUEST, "INVALID_DATES");
 	}
 
 	@Test
@@ -200,13 +201,80 @@ class TaskServiceTest {
 	void updateRecordsOnlyChangedFields() {
 		Task task = existing(TaskStatus.TODO);
 
-		service.update(42L, update(0), employee);
+		service.update(42L, update(0), SliceAuth.SUPER_ADMIN);
 
 		assertThat(task.getPriority()).isEqualTo(TaskPriority.URGENT);
+		assertThat(task.getDueDate()).as("a Super Admin changes the dates of an assigned task")
+			.isEqualTo(TODAY.plusDays(2));
 		verify(historyRepository).save(argThat((TaskHistory h) -> h.getFieldName().equals("priority")
 				&& "MEDIUM".equals(h.getOldValue()) && "URGENT".equals(h.getNewValue())));
 		verify(historyRepository).save(argThat((TaskHistory h) -> h.getFieldName().equals("dueDate")));
 		verify(historyRepository, never()).save(argThat((TaskHistory h) -> h.getFieldName().equals("title")));
+	}
+
+	@Test
+	void datesAreLockedForEveryoneElseOnceAssigned() {
+		Task task = existing(TaskStatus.TODO);
+
+		assertError(() -> service.update(42L, update(0), employee), HttpStatus.FORBIDDEN, "TASK_DATES_LOCKED");
+
+		// The other fields stay editable while the dates are unchanged.
+		task.setDueDate(TODAY.plusDays(2));
+		service.update(42L, update(0), employee);
+		assertThat(task.getPriority()).isEqualTo(TaskPriority.URGENT);
+	}
+
+	@Test
+	void unassigningDoesNotUnlockTheDates() {
+		Task task = existing(TaskStatus.TODO);
+		task.setAssignee(null);
+		task.setCreatedBy(karthik);
+		when(historyRepository.existsByTaskIdAndFieldName(42L, "assignee")).thenReturn(true);
+		assertError(() -> service.update(42L, update(0), employee), HttpStatus.FORBIDDEN, "TASK_DATES_LOCKED");
+
+		when(historyRepository.existsByTaskIdAndFieldName(42L, "assignee")).thenReturn(false);
+		service.update(42L, update(0), employee);
+		assertThat(task.getDueDate()).as("never assigned: still open").isEqualTo(TODAY.plusDays(2));
+	}
+
+	@Test
+	void onlyASuperAdminSetsTheTimerAndItMustEndLater() {
+		Task task = existing(TaskStatus.TODO);
+		Instant end = NOW.plusSeconds(3600);
+
+		assertError(() -> service.setTimer(42L, end, employee), HttpStatus.FORBIDDEN, "TIMER_FORBIDDEN");
+		assertError(() -> service.setTimer(42L, NOW, SliceAuth.SUPER_ADMIN), HttpStatus.BAD_REQUEST, "TIMER_IN_PAST");
+
+		assertThat(service.setTimer(42L, end, SliceAuth.SUPER_ADMIN).timerEndsAt()).isEqualTo(end);
+		verify(historyRepository).save(argThat((TaskHistory h) -> h.getFieldName().equals("timer")
+				&& "7 Oct 2026, 16:30".equals(h.getNewValue())));
+		assertThat(service.get(42L, employee).timerEndsAt()).as("the assignee sees it").isEqualTo(end);
+
+		assertThat(service.setTimer(42L, null, SliceAuth.SUPER_ADMIN).timerEndsAt()).isNull();
+		task.setStatus(TaskStatus.COMPLETED);
+		assertError(() -> service.setTimer(42L, end, SliceAuth.SUPER_ADMIN), HttpStatus.CONFLICT, "TASK_CLOSED");
+	}
+
+	@Test
+	void anEmployeeCannotCreateATaskWithATimer() {
+		assertError(() -> service.create(new TaskRequests.CreateTask("x", null, null, null, 4L, null, null, null, null,
+				null, NOW.plusSeconds(60)), employee, client), HttpStatus.FORBIDDEN, "TIMER_FORBIDDEN");
+	}
+
+	@Test
+	void notifyRemindsTheAssigneeAndIsAudited() {
+		Task task = existing(TaskStatus.TODO);
+
+		service.notifyAssignee(42L, " Please finish today ", SliceAuth.SUPER_ADMIN, client);
+		verify(events).publishEvent(new TaskReminderRequestedEvent(42L, "TSK-000042", "Fix header", 4L, 1L, "Rakesh",
+				"Please finish today"));
+		verify(auditService).record(eq(AuditAction.TASK_REMINDER_SENT), eq(1L), eq("TASK"), eq(42L), anyMap(),
+				eq(client));
+
+		assertError(() -> service.notifyAssignee(42L, null, employee, client), HttpStatus.FORBIDDEN, "CANNOT_NOTIFY");
+		task.setAssignee(null);
+		assertError(() -> service.notifyAssignee(42L, null, SliceAuth.SUPER_ADMIN, client), HttpStatus.BAD_REQUEST,
+				"NO_ASSIGNEE");
 	}
 
 	@Test
@@ -225,7 +293,7 @@ class TaskServiceTest {
 	@Test
 	void selfAssignmentPublishesNoAssignmentEvent() {
 		service.create(new TaskRequests.CreateTask("Fix header", null, null, null, 4L, null, null, null, null,
-				List.of()), employee, client);
+				List.of(), null), employee, client);
 		Task unassigned = existing(TaskStatus.TODO);
 		unassigned.setAssignee(null);
 		unassigned.setCreatedBy(karthik);
@@ -240,7 +308,7 @@ class TaskServiceTest {
 		when(userRepository.findWithDepartmentById(41L)).thenReturn(Optional.of(colleague));
 
 		service.create(new TaskRequests.CreateTask("Fix header", null, 5L, null, 41L, null, null, null, null,
-				List.of()), SliceAuth.SUPER_ADMIN, client);
+				List.of(), null), SliceAuth.SUPER_ADMIN, client);
 
 		verify(events).publishEvent(new TaskAssignedEvent(42L, "TSK-000042", "Fix header", 41L, 1L, "Rakesh"));
 	}

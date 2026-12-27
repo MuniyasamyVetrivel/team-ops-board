@@ -1,6 +1,7 @@
 package com.teamops.task.dto;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -22,6 +23,7 @@ public final class TaskRequests {
 	/**
 	 * @param departmentId defaults to the creator's primary department
 	 * @param assigneeId optional; assigning someone else needs TASK_ASSIGN
+	 * @param timerEndsAt optional countdown; Super Admin only
 	 */
 	public record CreateTask(
 			@NotBlank(message = "Title is required") @Size(max = 250) String title,
@@ -33,7 +35,8 @@ public final class TaskRequests {
 			LocalDate startDate,
 			LocalDate dueDate,
 			@DecimalMin(value = "0", message = "Hours cannot be negative") @DecimalMax(value = "9999", message = "Too many hours") BigDecimal estimatedHours,
-			@Size(max = 10, message = "At most 10 tags") List<@Size(max = 40) String> tags) {
+			@Size(max = 10, message = "At most 10 tags") List<@Size(max = 40) String> tags,
+			Instant timerEndsAt) {
 
 	}
 
@@ -55,6 +58,16 @@ public final class TaskRequests {
 
 	/** {@code assigneeId = null} unassigns. */
 	public record Assign(Long assigneeId) {
+
+	}
+
+	/** {@code endsAt = null} removes the countdown timer. */
+	public record SetTimer(Instant endsAt) {
+
+	}
+
+	/** The Notify button: an optional message for the assignee. */
+	public record NotifyAssignee(@Size(max = 300, message = "At most 300 characters") String message) {
 
 	}
 

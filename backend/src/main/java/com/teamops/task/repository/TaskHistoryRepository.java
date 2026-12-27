@@ -12,4 +12,6 @@ public interface TaskHistoryRepository extends JpaRepository<TaskHistory, Long> 
 	@EntityGraph(attributePaths = "changedBy")
 	List<TaskHistory> findTop100ByTaskIdOrderByChangedAtDescIdDesc(Long taskId);
 
+	boolean existsByTaskIdAndFieldName(Long taskId, String fieldName);
+
 }

@@ -150,6 +150,28 @@ class TaskApiSecurityTest {
 	}
 
 	@Test
+	void onlyASuperAdminSetsATimerAndNotifyNeedsTaskEdit() throws Exception {
+		String body = "{\"endsAt\":\"2030-01-01T10:00:00Z\"}";
+		mvc.perform(put("/api/tasks/7/timer").header(HttpHeaders.AUTHORIZATION, bearer(SliceAuth.EMPLOYEE))
+			.contentType(MediaType.APPLICATION_JSON)
+			.content(body)).andExpect(status().isForbidden());
+		mvc.perform(post("/api/tasks/7/notify").header(HttpHeaders.AUTHORIZATION, bearer(SliceAuth.NOBODY))
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{}")).andExpect(status().isForbidden());
+		verifyNoInteractions(taskService);
+
+		String admin = bearer(SliceAuth.SUPER_ADMIN);
+		mvc.perform(put("/api/tasks/7/timer").header(HttpHeaders.AUTHORIZATION, admin)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content(body)).andExpect(status().isOk());
+		verify(taskService).setTimer(eq(7L), eq(java.time.Instant.parse("2030-01-01T10:00:00Z")), any());
+		mvc.perform(post("/api/tasks/7/notify").header(HttpHeaders.AUTHORIZATION, admin)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"message\":\"Please finish today\"}")).andExpect(status().isNoContent());
+		verify(taskService).notifyAssignee(eq(7L), eq("Please finish today"), any(), any());
+	}
+
+	@Test
 	void uploadWithoutAFileIsABadRequest() throws Exception {
 		mvc.perform(multipart("/api/tasks/5/attachments").header(HttpHeaders.AUTHORIZATION, bearer(SliceAuth.EMPLOYEE)))
 			.andExpect(status().isBadRequest());

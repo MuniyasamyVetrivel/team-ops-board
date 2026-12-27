@@ -142,6 +142,8 @@ These rules are enforced by the service, so they apply even to someone who holds
 | PUT | `/api/departments/{id}/members/{userId}` | `DEPARTMENT_MANAGE`, or a manager of that department | `{ "role": "MEMBER" \| "MANAGER" }` adds or updates a secondary membership. Only `DEPARTMENT_MANAGE` can grant `MANAGER` |
 | DELETE | `/api/departments/{id}/members/{userId}` | same as above | Removes a secondary membership |
 
+`GET /api/department-spaces` (any signed-in user) lists the department sections of the sidebar: the user's own departments (primary, memberships, managed), or every active one for the Super Admin, each with the department tools they may open.
+
 ## Team directory: `/api/team`
 
 | Method | Path | Permission | Description |
@@ -170,7 +172,9 @@ A task you can't see returns **404**, not 403, so its existence is not revealed.
 | GET | `/api/tasks/my/summary` | `TASK_VIEW` | Counts of my open, overdue, due-today, upcoming (7 days), in-progress and blocked tasks, and tasks completed this week |
 | GET | `/api/tasks/{id}` | `TASK_VIEW` | Full detail: checklist, comments, attachments, dependencies, watchers, history, `version`, and the viewer's `permissions` |
 | POST | `/api/tasks` | `TASK_CREATE` | Create. The department defaults to yours; you can create in your own department or one you manage. Assigning anyone but yourself needs `TASK_ASSIGN` and someone within your scope. Returns `201` with a code such as `TSK-000042` |
-| PUT | `/api/tasks/{id}` | `TASK_EDIT` | Replace editable fields. **Send `version`**: a stale version returns 409 `STALE_UPDATE` |
+| PUT | `/api/tasks/{id}` | `TASK_EDIT` | Replace editable fields. **Send `version`**: a stale version returns 409 `STALE_UPDATE`. Once a task has been assigned, only a Super Admin can change its start and due date (403 `TASK_DATES_LOCKED`) |
+| PUT | `/api/tasks/{id}/timer` | Super Admin | `{ "endsAt": "2026-10-08T12:30:00Z" }` or `null` to remove it. Must be in the future (`TIMER_IN_PAST`) and the task open (409 `TASK_CLOSED`). `timerEndsAt` can also be sent on create |
+| POST | `/api/tasks/{id}/notify` | `TASK_EDIT`, and `TASK_ASSIGN` or the creator | Reminds the assignee now: `{ "message": "..." }` (optional, 300 characters). 204; 409 `ALREADY_NOTIFIED` within a minute of the last one |
 | PUT | `/api/tasks/{id}/assignee` | `TASK_EDIT` | `{ "assigneeId": 4 }` or `null`. You can take or drop a task yourself; assigning others needs `TASK_ASSIGN` within scope (403 `CANNOT_ASSIGN`) |
 | PUT | `/api/tasks/{id}/status` | `TASK_EDIT` | `COMPLETED` stamps `completedAt`. Moving a completed or cancelled task back to an open status reopens it. `CANCELLED` needs `TASK_DELETE` |
 | POST / PUT / DELETE | `/api/tasks/{id}/comments[/{commentId}]` | `TASK_VIEW` | Anyone who can see the task can comment. Only the author can edit; the author or an editor can delete |
@@ -210,7 +214,7 @@ Any signed-in user, always their own notifications.
 | GET | `/api/notifications/unread-count` | Count for the bell (polled every minute) |
 | POST | `/api/notifications/{id}/read`, `/api/notifications/read-all` | Mark one or all as read |
 
-Notifications are created for task and ticket assignment, task due-soon and overdue (daily, deduplicated), approvals waiting for you or decided, announcements, and recurring marketing activities without a task.
+Notifications are created for task and ticket assignment, the Notify button on a task, a task's timer running out, task, project, milestone and approval deadlines (daily, deduplicated), tickets past their SLA, approvals waiting for you or decided, announcements, and recurring marketing activities without a task.
 
 ## Calendar: `/api/calendar`
 

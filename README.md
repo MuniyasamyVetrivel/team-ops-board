@@ -113,7 +113,9 @@ npm run dev
 | `FILE_STORAGE_DIR`, `FILE_MAX_SIZE_MB` | `./uploads`, 20 | Where uploads are stored, and the server's upload limit |
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Business time zone for "today", due dates, overdue and marketing months |
 | `APP_SCHEDULING_ENABLED` | `true` | Background jobs on or off |
-| `TASK_REMINDER_CRON` | `0 0 8 * * *` | Daily task due-soon and overdue reminders (in `APP_TIME_ZONE`) |
+| `TASK_REMINDER_CRON` | `0 0 8 * * *` | Daily task, project, milestone and approval due-soon and overdue reminders (in `APP_TIME_ZONE`) |
+| `TASK_TIMER_CRON` | `0 * * * * *` | Looks for task countdown timers that ran out |
+| `TICKET_OVERDUE_CRON` | `0 */5 * * * *` | Looks for tickets past their SLA resolution time |
 | `MARKETING_ACTIVITY_CRON` | `0 10 0 * * *` | Daily job that creates recurring marketing occurrences and their tasks |
 | `CELEBRATION_REMINDER_CRON` | `0 0 8 * * *` | Daily birthday, work anniversary, important day and event reminders |
 | `BENCH_REMINDER_CRON`, `VENDOR_REMINDER_CRON`, `FINANCE_REMINDER_CRON` | `0 15 8 * * *`, `0 20 8 * * *`, `0 25 8 * * *` | Daily roll-off (30/14 days), contract renewal (30/7) and licence renewal (30/7) reminders, to holders of the tool's view permission (licence renewals also to the managers of the tool's department) |

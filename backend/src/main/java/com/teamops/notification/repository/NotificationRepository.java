@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.teamops.notification.entity.Notification;
+import com.teamops.notification.entity.NotificationType;
 
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
@@ -27,6 +28,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 	@Modifying
 	@Query("update Notification n set n.readAt = :now where n.userId = :userId and n.readAt is null")
 	int markAllRead(@Param("userId") Long userId, @Param("now") Instant now);
+
+	boolean existsByUserIdAndTypeAndEntityIdAndCreatedAtAfter(Long userId, NotificationType type, Long entityId,
+			Instant after);
 
 	/** Reminder keys that were already sent, so the scheduler stays idempotent. */
 	@Query("select n.dedupKey from Notification n where n.dedupKey in :keys")
