@@ -195,6 +195,24 @@ class LeadFlowIT {
 			.andExpect(jsonPath("$.months[2].total").value(4))
 			.andExpect(jsonPath("$.months[2].bySource.LINKEDIN").value(1))
 			.andExpect(jsonPath("$.months[0].total").value(0));
+		// The annual overview: all twelve months at once.
+		String month = "$.months[%d]".formatted(today.getMonthValue() - 1);
+		as(viewerToken, get("/api/marketing/leads/annual").param("ownerId", editorId.toString()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.year").value(today.getYear()))
+			.andExpect(jsonPath("$.months.length()").value(12))
+			.andExpect(jsonPath(month + ".total").value(4))
+			.andExpect(jsonPath(month + ".bySource.LINKEDIN").value(1))
+			.andExpect(jsonPath("$.total").value(4))
+			.andExpect(jsonPath("$.bySource.EMAIL").value(1))
+			.andExpect(jsonPath("$.byStatus[?(@.status == 'NEW')].leads").value(Matchers.contains(4)))
+			.andExpect(jsonPath("$.topLinks.length()").value(3))
+			.andExpect(jsonPath("$.previousYearTotal").value(0))
+			.andExpect(jsonPath("$.allTimeTotal").value(4));
+		as(viewerToken, get("/api/marketing/leads/annual").param("ownerId", editorId.toString())
+			.param("year", String.valueOf(today.getYear() + 1))).andExpect(jsonPath("$.total").value(0))
+			.andExpect(jsonPath("$.convertedPct").isEmpty())
+			.andExpect(jsonPath("$.previousYearTotal").value(4));
 
 		// The Website Leads and Email Leads targets now count leads.
 		assertThat(actual("WEBSITE_LEADS", current)).isEqualByComparingTo(websiteBefore.add(BigDecimal.valueOf(4)));

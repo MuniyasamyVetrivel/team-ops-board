@@ -44,6 +44,7 @@ import {
   type LeadStatus,
   type LeadType,
 } from './api';
+import { LeadAnnualOverview } from './LeadAnnualOverview';
 import { LeadBulkBar } from './LeadBulkDelete';
 import { LeadDownloadDialog } from './LeadDownloadDialog';
 import { LeadFormDialog } from './LeadFormDialog';
@@ -69,10 +70,13 @@ type TypeTab = 'ALL' | LeadType;
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
-/** Leads (brief sections 43–44): the month against its targets by source, the trend, and the lead table. */
+/**
+ * Leads (brief sections 43–44): the month against its targets by source, the trend, and the lead table. "All months"
+ * shows the whole year instead.
+ */
 export default function LeadsPage() {
   const { user } = useAuth();
-  const { filters } = useMarketingFilters();
+  const { filters, setFilters, annual } = useMarketingFilters();
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState<ImportDefinition | null>(null);
   const [openId, setOpenId] = useIdParam('lead');
@@ -92,7 +96,7 @@ export default function LeadsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Leads"
-        description={filters ? `Marketing leads by source and status · ${periodLabel(filters.month, filters.year)}` : 'Marketing leads by source and status'}
+        description={filters ? `Marketing leads by source and status · ${annual ? `all months of ${filters.year}` : periodLabel(filters.month, filters.year)}` : 'Marketing leads by source and status'}
         actions={
           canEdit && (
             <div className="flex flex-wrap gap-2">
@@ -123,12 +127,18 @@ export default function LeadsPage() {
           )
         }
       />
-      <MarketingFilterBar />
+      <MarketingFilterBar offerAnnual />
       {filters ? (
         <>
-          <LeadSummary filters={filters} onPickSource={pickSource} />
-          <LeadTrendPanel filters={filters} />
-          <LeadList filters={filters} canEdit={canEdit} source={source} onSourceChange={setSource} onOpen={setOpenId} />
+          {annual ? (
+            <LeadAnnualOverview filters={filters} onPickMonth={(month) => setFilters({ ...filters, month }, false)} />
+          ) : (
+            <>
+              <LeadSummary filters={filters} onPickSource={pickSource} />
+              <LeadTrendPanel filters={filters} />
+            </>
+          )}
+          <LeadList key={annual ? 'year' : 'month'} filters={filters} annual={annual} canEdit={canEdit} source={source} onSourceChange={setSource} onOpen={setOpenId} />
           <LeadSheet leadId={openId} onOpenChange={(open) => !open && setOpenId(null)} canEdit={canEdit} />
         </>
       ) : (
@@ -148,13 +158,15 @@ const UPLOAD_HINTS: Record<string, string> = {
 
 interface LeadListProps {
   filters: MarketingFilters;
+  /** The whole year instead of the month. */
+  annual: boolean;
   canEdit: boolean;
   source: string;
   onSourceChange: (source: string) => void;
   onOpen: (id: number) => void;
 }
 
-function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadListProps) {
+function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: LeadListProps) {
   const context = useMarketingContext();
   const [typeTab, setTypeTab] = useState<TypeTab>('PROSPECTIVE');
   const [search, setSearch] = useState('');
@@ -162,7 +174,8 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
   const [recordType, setRecordType] = useState('');
   const [engagement, setEngagement] = useState('');
   const [followUp, setFollowUp] = useState('');
-  const [allMonths, setAllMonths] = useState(false);
+  // Every lead, whatever its date ("All months", or "All years" in the annual overview).
+  const [allDates, setAllDates] = useState(false);
   const [sort, setSort] = useState(SORTS[0]!.value);
   const [page, setPage] = useState(0);
   const [downloading, setDownloading] = useState(false);
@@ -179,11 +192,10 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
     status: status ? [status as LeadStatus] : undefined,
     followUp: followUp ? [followUp as LeadFollowUpStatus] : undefined,
     ownerId: filters.ownerId ?? undefined,
-    month: allMonths ? undefined : filters.month,
-    year: allMonths ? undefined : filters.year,
+    ...(allDates ? {} : annual ? { from: `${filters.year}-01-01`, to: `${filters.year}-12-31` } : { month: filters.month, year: filters.year }),
   };
   const leads = useLeads({ ...query, sort, page, size: 25 });
-  const month = periodLabel(filters.month, filters.year);
+  const period = annual ? String(filters.year) : periodLabel(filters.month, filters.year);
 
   function filter<T>(setter: (value: T) => void) {
     return (value: T) => {
@@ -218,7 +230,7 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
         <div>
           <h2 className="text-card-title font-semibold">Leads</h2>
-          <p className="mt-0.5 text-label text-muted-foreground">{allMonths ? 'Every lead' : `Dated in ${month}`}</p>
+          <p className="mt-0.5 text-label text-muted-foreground">{allDates ? 'Every lead' : `Dated in ${period}`}</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => setDownloading(true)}>
           <Download aria-hidden />
@@ -286,8 +298,8 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
           ))}
         </Select>
         <label className="flex items-center gap-2 text-sm whitespace-nowrap">
-          <Checkbox checked={allMonths} onChange={(e) => filter(setAllMonths)(e.target.checked)} />
-          All months
+          <Checkbox checked={allDates} onChange={(e) => filter(setAllDates)(e.target.checked)} />
+          {annual ? 'All years' : 'All months'}
         </label>
       </div>
       {leads.isPending ? (
@@ -301,7 +313,7 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
       ) : leads.data.content.length === 0 ? (
         <EmptyState
           icon={UserPlus}
-          title={filtered ? 'No leads match these filters' : allMonths ? `No ${typeName} yet` : `No ${typeName} dated in ${month}`}
+          title={filtered ? 'No leads match these filters' : allDates ? `No ${typeName} yet` : `No ${typeName} dated in ${period}`}
           description={canEdit ? 'Add leads by hand, or bulk upload an email campaign report, RB2B visitors or a lead file.' : undefined}
         />
       ) : (
@@ -396,6 +408,7 @@ function LeadList({ filters, canEdit, source, onSourceChange, onOpen }: LeadList
         onOpenChange={setDownloading}
         month={filters.month}
         year={filters.year}
+        wholeYear={annual}
         ownerId={filters.ownerId ?? undefined}
         today={context.data?.today}
         initialTypes={typeTab === 'ALL' ? undefined : [typeTab]}

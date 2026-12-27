@@ -29,7 +29,7 @@ public class LeadQuery {
 		EMAIL_CAMPAIGN, PAID_CAMPAIGN, CONTENT
 	}
 
-	/** Leads of one campaign or content item in a month. */
+	/** Leads of one campaign or content item in a period. */
 	public record LinkCount(LinkKind kind, Long id, String name, long leads) {
 	}
 
@@ -57,19 +57,19 @@ public class LeadQuery {
 		return counts;
 	}
 
-	/** One month's prospective leads per status, spam included. */
-	public Map<LeadStatus, Long> byStatus(MarketingPeriod period, Long ownerId) {
+	/** Prospective leads per status from {@code from} to {@code to}, spam included. */
+	public Map<LeadStatus, Long> byStatus(MarketingPeriod from, MarketingPeriod to, Long ownerId) {
 		Map<LeadStatus, Long> counts = new EnumMap<>(LeadStatus.class);
 		jdbc.query("select l.status, count(*) as leads from marketing_leads l where " + filters(ownerId) + PROSPECTIVE
-				+ " group by l.status", range(period, period, ownerId), rs -> {
+				+ " group by l.status", range(from, to, ownerId), rs -> {
 					counts.put(LeadStatus.valueOf(rs.getString("status")), rs.getLong("leads"));
 				});
 		return counts;
 	}
 
-	/** The campaigns and content that brought in the most leads in a month, most first. */
-	public List<LinkCount> topLinks(MarketingPeriod period, Long ownerId, int limit) {
-		MapSqlParameterSource params = range(period, period, ownerId).addValue("limit", limit);
+	/** The campaigns and content that brought in the most leads from {@code from} to {@code to}, most first. */
+	public List<LinkCount> topLinks(MarketingPeriod from, MarketingPeriod to, Long ownerId, int limit) {
+		MapSqlParameterSource params = range(from, to, ownerId).addValue("limit", limit);
 		List<LinkCount> links = new ArrayList<>();
 		jdbc.query("""
 				select x.kind, x.id, x.name, x.leads from (

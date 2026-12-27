@@ -150,6 +150,20 @@ export interface LeadMonthCounts {
   bySource: Record<LeadSource, number>;
 }
 
+/** Mirrors LeadDtos.AnnualLeads: January to December, zeros included. */
+export interface AnnualLeads {
+  year: number;
+  total: number;
+  previousYearTotal: number;
+  /** Every year together. */
+  allTimeTotal: number;
+  convertedPct: number | null;
+  bySource: Record<LeadSource, number>;
+  byStatus: StatusCount[];
+  topLinks: LinkCount[];
+  months: LeadMonthCounts[];
+}
+
 export interface LeadQuery {
   search?: string;
   leadType?: LeadType[];
@@ -232,6 +246,7 @@ export const leadKeys = {
   detail: (id: number) => [...leadKeys.all, 'detail', id] as const,
   summary: (query: LeadSummaryQuery) => [...leadKeys.all, 'summary', query] as const,
   trend: (query: LeadTrendQuery) => [...leadKeys.all, 'trend', query] as const,
+  annual: (query: { year: number; ownerId?: number }) => [...leadKeys.all, 'annual', query] as const,
   linkOptions: (kind: LinkKind, search: string) => [...leadKeys.all, 'link-options', kind, search] as const,
 };
 
@@ -248,6 +263,11 @@ export function useLead(id: number | null) {
 
 export function useLeadSummary(query: LeadSummaryQuery) {
   return useQuery({ queryKey: leadKeys.summary(query), queryFn: () => get<LeadSummary>('/marketing/leads/summary', query), placeholderData: keepPreviousData });
+}
+
+/** The whole year at once: all twelve months and the overall totals. */
+export function useAnnualLeads(query: { year: number; ownerId?: number }) {
+  return useQuery({ queryKey: leadKeys.annual(query), queryFn: () => get<AnnualLeads>('/marketing/leads/annual', query), placeholderData: keepPreviousData });
 }
 
 export function useLeadTrend(query: LeadTrendQuery) {
@@ -283,6 +303,7 @@ function useLeadMutation<V>(mutationFn: (variables: V) => Promise<Lead | number>
       void queryClient.invalidateQueries({ queryKey: [...leadKeys.all, 'list'] });
       void queryClient.invalidateQueries({ queryKey: [...leadKeys.all, 'summary'] });
       void queryClient.invalidateQueries({ queryKey: [...leadKeys.all, 'trend'] });
+      void queryClient.invalidateQueries({ queryKey: [...leadKeys.all, 'annual'] });
       void queryClient.invalidateQueries({ queryKey: ['marketing', 'targets'] });
       void queryClient.invalidateQueries({ queryKey: ['marketing', 'email'] });
       void queryClient.invalidateQueries({ queryKey: ['marketing', 'paid'] });

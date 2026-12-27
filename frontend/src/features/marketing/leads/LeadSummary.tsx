@@ -1,4 +1,4 @@
-import { CircleCheck, Megaphone, Percent, Target, UserPlus } from 'lucide-react';
+import { CircleCheck, Percent, Target, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
 import { Delta } from '@/components/common/Delta';
@@ -16,8 +16,7 @@ import { formatCount, formatPercent, MONTH_NAMES } from '../marketing-format';
 import type { LeadSource } from '../targets/api';
 import { LEAD_SOURCE_LABELS } from '../targets/target-meta';
 import { useLeadSummary } from './api';
-import { LeadStatusBadge } from './LeadBadges';
-import { LINK_KIND_LABELS } from './lead-meta';
+import { LeadStatusCard, TopLinksCard } from './LeadBreakdownCards';
 
 type Compare = 'previous' | 'lastYear';
 
@@ -66,7 +65,6 @@ export function LeadSummary({ filters, onPickSource }: LeadSummaryProps) {
   const loading = summary.isPlaceholderData;
   const converted = data.byStatus.find((s) => s.status === 'CONVERTED')?.leads ?? 0;
   const target = data.totalTarget;
-  const maxStatus = Math.max(...data.byStatus.map((s) => s.leads), 1);
 
   return (
     <div className="space-y-6">
@@ -148,54 +146,8 @@ export function LeadSummary({ filters, onPickSource }: LeadSummaryProps) {
         </Card>
 
         <div className="space-y-6">
-          <Card className={cn(loading && 'opacity-60')}>
-            <div className="border-b px-6 py-4">
-              <h2 className="text-card-title font-semibold">By status</h2>
-              <p className="mt-0.5 text-label text-muted-foreground">Prospective leads dated in {data.period.label}, by their current status</p>
-            </div>
-            <ul className="space-y-3 px-6 py-4" aria-label="Leads by status">
-              {data.byStatus.map((s) => (
-                <li key={s.status} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-sm">
-                    <LeadStatusBadge status={s.status} />
-                    <span className="font-medium tabular-nums">{formatCount(s.leads)}</span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                    <div className="h-full rounded-full bg-primary/70" style={{ width: `${(s.leads / maxStatus) * 100}%` }} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Card>
-
-          <Card className={cn(loading && 'opacity-60')}>
-            <div className="border-b px-6 py-4">
-              <h2 className="text-card-title font-semibold">Top campaigns & content</h2>
-              <p className="mt-0.5 text-label text-muted-foreground">Most leads in {data.period.label}</p>
-            </div>
-            {data.topLinks.length === 0 ? (
-              <p className="flex items-center gap-2 px-6 py-4 text-sm text-muted-foreground">
-                <Megaphone className="size-4" aria-hidden />
-                No leads linked to a campaign or content this month.
-              </p>
-            ) : (
-              <ol className="divide-y" aria-label="Top campaigns and content">
-                {data.topLinks.map((l) => (
-                  <li key={`${l.kind}-${l.id}`} className="flex items-center justify-between gap-3 px-6 py-2.5 text-sm">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium" title={l.name}>
-                        {l.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">{LINK_KIND_LABELS[l.kind]}</p>
-                    </div>
-                    <span className="shrink-0 tabular-nums">
-                      {formatCount(l.leads)} {l.leads === 1 ? 'lead' : 'leads'}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Card>
+          <LeadStatusCard byStatus={data.byStatus} period={data.period.label} loading={loading} />
+          <TopLinksCard links={data.topLinks} period={data.period.label} loading={loading} />
         </div>
       </div>
     </div>

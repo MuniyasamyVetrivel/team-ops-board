@@ -12,7 +12,8 @@ function parseNumber(raw: string | null, min: number, max: number): number | und
 
 /**
  * Filters from the URL (?month=10&year=2026&owner=7), falling back to the remembered ones and then to the current
- * business month from the server. {@code filters} is null until the server context has loaded.
+ * business month from the server. {@code setFilters(next, true)} also switches to the whole year ({@code annual},
+ * ?view=year), {@code false} back to one month. {@code filters} is null until the server context has loaded.
  */
 export function useMarketingFilters() {
   const context = useMarketingContext();
@@ -33,9 +34,12 @@ export function useMarketingFilters() {
     };
   }, [current, month, year, owner, remembered]);
 
+  // The whole year instead of one month, on pages that offer it (Leads).
+  const annual = params.get('view') === 'year';
+
   const remember = memory?.remember;
   const setFilters = useCallback(
-    (next: MarketingFilters) => {
+    (next: MarketingFilters, wholeYear?: boolean) => {
       remember?.(next);
       setParams(
         (existing) => {
@@ -44,6 +48,8 @@ export function useMarketingFilters() {
           updated.set('year', String(next.year));
           if (next.ownerId === null) updated.delete('owner');
           else updated.set('owner', String(next.ownerId));
+          if (wholeYear === true) updated.set('view', 'year');
+          else if (wholeYear === false) updated.delete('view');
           return updated;
         },
         { replace: true },
@@ -53,5 +59,5 @@ export function useMarketingFilters() {
   );
 
   const isCurrentPeriod = filters !== null && current !== undefined && filters.month === current.month && filters.year === current.year;
-  return { context, filters, setFilters, isCurrentPeriod };
+  return { context, filters, setFilters, isCurrentPeriod, annual };
 }

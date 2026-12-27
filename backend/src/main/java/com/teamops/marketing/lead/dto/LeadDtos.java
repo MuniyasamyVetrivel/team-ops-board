@@ -176,6 +176,16 @@ public final class LeadDtos {
 
 	}
 
+	/**
+	 * A whole year at once: every month from January to December, the year by source and status, what brought the most
+	 * in, the year before and the total of every year. Counted leads only (prospective, not spam).
+	 */
+	public record AnnualLeads(int year, long total, long previousYearTotal, long allTimeTotal, BigDecimal convertedPct,
+			Map<LeadSource, Long> bySource, List<StatusCount> byStatus, List<LinkCount> topLinks,
+			List<MonthCounts> months) {
+
+	}
+
 	/** One month: all leads and leads per source (every source present, zeros included). */
 	public record MonthCounts(Period period, long total, Map<LeadSource, Long> bySource) {
 

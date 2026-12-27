@@ -10,7 +10,7 @@ import { mockApi, renderPage } from '@/test/render';
 
 import type { MarketingContext } from '../api';
 import type { LeadSource, TargetItem, TypeRef } from '../targets/api';
-import type { BulkDeleteResult, Lead, LeadMonthCounts, LeadSummary, LinkOption } from './api';
+import type { AnnualLeads, BulkDeleteResult, Lead, LeadMonthCounts, LeadSummary, LinkOption } from './api';
 import LeadsPage from './LeadsPage';
 
 const originalAdapter = api.defaults.adapter;
@@ -304,6 +304,51 @@ describe('LeadsPage', () => {
 
     await user.click(screen.getByLabelText('All months'));
     expect(requests.at(-1)?.params).not.toHaveProperty('month');
+  });
+
+  it('shows all months of the year at once, with the overall totals, and opens a month from there', async () => {
+    const user = userEvent.setup();
+    const lists: InternalAxiosRequestConfig[] = [];
+    const annualCalls: InternalAxiosRequestConfig[] = [];
+    const none = Object.fromEntries(SOURCES.map((s) => [s, 0])) as Record<LeadSource, number>;
+    const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const annual: AnnualLeads = {
+      year: 2026,
+      total: 380,
+      previousYearTotal: 120,
+      allTimeTotal: 512,
+      convertedPct: 6.58,
+      bySource: { ...none, ORGANIC: 150, EMAIL: 95, LINKEDIN: 70, BLOG: 30, PAID_CAMPAIGN: 35 },
+      byStatus: withTargets.byStatus,
+      topLinks: withTargets.topLinks,
+      months: names.map((name, i) => trend.find((m) => m.period.month === i + 1) ?? { period: { month: i + 1, year: 2026, label: `${name} 2026` }, total: 0, bySource: none }),
+    };
+    mockApi(
+      routes({
+        'GET /marketing/leads/annual': (config) => (annualCalls.push(config), annual),
+        'GET /marketing/leads': (config) => (lists.push(config), page([lead({})])),
+      }),
+    );
+    renderPage(<LeadsPage />, viewer);
+
+    await user.selectOptions(await screen.findByLabelText('Month'), 'All months (annual overview)');
+    const cards = await screen.findByRole('region', { name: 'Leads in 2026' });
+    expect(within(cards).getByText('Total leads in 2026').closest('div')).toHaveTextContent('380');
+    expect(within(cards).getByText('All years').closest('div')).toHaveTextContent('512');
+    expect(annualCalls.at(-1)?.params).toEqual({ year: 2026 });
+
+    const table = screen.getByRole('table', { name: 'Leads by month' });
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(14); // header, twelve months, total
+    expect(rows[1]).toHaveTextContent('January 2026');
+    expect(rows[13]).toHaveTextContent('Total 2026');
+    expect(rows[13]).toHaveTextContent('380');
+    expect(lists.at(-1)?.params).toMatchObject({ from: '2026-01-01', to: '2026-12-31' });
+    expect(lists.at(-1)?.params).not.toHaveProperty('month');
+
+    await user.click(within(table).getByRole('button', { name: 'September 2026' }));
+    expect(screen.getByLabelText('Month')).toHaveValue('9');
+    await vi.waitFor(() => expect(lists.at(-1)?.params).toMatchObject({ month: 9, year: 2026 }));
   });
 
   it('shows prospective leads first and switches lead type with the tabs', async () => {

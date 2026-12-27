@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -48,6 +49,7 @@ import com.teamops.marketing.dto.MarketingDtos.Period;
 import com.teamops.marketing.email.entity.EmailCampaign;
 import com.teamops.marketing.email.entity.EmailCampaignStatus;
 import com.teamops.marketing.email.repository.EmailCampaignRepository;
+import com.teamops.marketing.lead.dto.LeadDtos.AnnualLeads;
 import com.teamops.marketing.lead.dto.LeadDtos.BulkDelete;
 import com.teamops.marketing.lead.dto.LeadDtos.BulkDeleteResult;
 import com.teamops.marketing.lead.dto.LeadDtos.ChangeStatus;
@@ -199,7 +201,7 @@ public class LeadService {
 		Map<LeadSource, Long> current = leadQuery.monthly(period, period, ownerId, null).getOrDefault(period, Map.of());
 		Map<LeadSource, Long> before = leadQuery.monthly(comparison, comparison, ownerId, null)
 			.getOrDefault(comparison, Map.of());
-		Map<LeadStatus, Long> statuses = leadQuery.byStatus(period, ownerId);
+		Map<LeadStatus, Long> statuses = leadQuery.byStatus(period, period, ownerId);
 		long total = sum(current); // spam is not counted
 
 		boolean targetsVisible = viewer.hasPermission(TARGET_VIEW);
@@ -228,24 +230,54 @@ public class LeadService {
 			bySource.add(new SourceCount(source, current.getOrDefault(source, 0L), before.getOrDefault(source, 0L),
 					sourceTargets.get(source)));
 		}
-		List<StatusCount> byStatus = new ArrayList<>();
-		for (LeadStatus status : LeadStatus.values()) {
-			byStatus.add(new StatusCount(status, statuses.getOrDefault(status, 0L)));
-		}
-		List<LinkCount> topLinks = leadQuery.topLinks(period, ownerId, TOP_LINKS)
+		return new LeadSummary(Period.of(period), Period.of(comparison), total, sum(before),
+				MarketingMath.percent(statuses.getOrDefault(LeadStatus.CONVERTED, 0L), total), targetsVisible,
+				totalTarget, bySource, statusCounts(statuses), topLinks(period, period, ownerId));
+	}
+
+	private static List<StatusCount> statusCounts(Map<LeadStatus, Long> statuses) {
+		return Arrays.stream(LeadStatus.values()).map(s -> new StatusCount(s, statuses.getOrDefault(s, 0L))).toList();
+	}
+
+	private List<LinkCount> topLinks(MarketingPeriod from, MarketingPeriod to, Long ownerId) {
+		return leadQuery.topLinks(from, to, ownerId, TOP_LINKS)
 			.stream()
 			.map(l -> new LinkCount(l.kind(), l.id(), l.name(), l.leads()))
 			.toList();
-		return new LeadSummary(Period.of(period), Period.of(comparison), total, sum(before),
-				MarketingMath.percent(statuses.getOrDefault(LeadStatus.CONVERTED, 0L), total), targetsVisible,
-				totalTarget, bySource, byStatus, topLinks);
+	}
+
+	/** All twelve months of a year (this year when null) with their totals, the year before and every year together. */
+	public AnnualLeads annual(Integer year, Long ownerId) {
+		MarketingPeriod january = new MarketingPeriod(1, year == null ? calendar.today().getYear() : year);
+		MarketingPeriod december = new MarketingPeriod(12, january.year());
+		Map<MarketingPeriod, Map<LeadSource, Long>> counts = leadQuery.monthly(
+				new MarketingPeriod(1, MarketingPeriod.MIN_YEAR), new MarketingPeriod(12, MarketingPeriod.MAX_YEAR), ownerId,
+				null);
+		Map<Integer, Long> perYear = counts.entrySet()
+			.stream()
+			.collect(Collectors.groupingBy(e -> e.getKey().year(), Collectors.summingLong(e -> sum(e.getValue()))));
+		List<MonthCounts> months = months(january, december, counts);
+		Map<LeadSource, Long> bySource = new EnumMap<>(LeadSource.class);
+		for (LeadSource source : LeadSource.values()) {
+			bySource.put(source, months.stream().mapToLong(m -> m.bySource().get(source)).sum());
+		}
+		long total = sum(bySource);
+		Map<LeadStatus, Long> statuses = leadQuery.byStatus(january, december, ownerId);
+		return new AnnualLeads(january.year(), total, perYear.getOrDefault(january.year() - 1, 0L), sum(perYear),
+				MarketingMath.percent(statuses.getOrDefault(LeadStatus.CONVERTED, 0L), total), bySource,
+				statusCounts(statuses), topLinks(january, december, ownerId), months);
 	}
 
 	/** Leads per month and source for {@code months} months ending with {@code end}, oldest first. */
 	public LeadTrend trend(MarketingPeriod end, Integer months, Long ownerId, LeadSource source) {
 		int count = months == null ? DEFAULT_TREND_MONTHS : Math.clamp(months, 1, MAX_TREND_MONTHS);
 		MarketingPeriod start = end.plusMonths(-(count - 1));
-		Map<MarketingPeriod, Map<LeadSource, Long>> counts = leadQuery.monthly(start, end, ownerId, source);
+		return new LeadTrend(months(start, end, leadQuery.monthly(start, end, ownerId, source)));
+	}
+
+	/** Every month from {@code start} to {@code end}, zeros included. */
+	private static List<MonthCounts> months(MarketingPeriod start, MarketingPeriod end,
+			Map<MarketingPeriod, Map<LeadSource, Long>> counts) {
 		List<MonthCounts> points = new ArrayList<>();
 		for (MarketingPeriod p = start; !p.firstDay().isAfter(end.firstDay()); p = p.next()) {
 			Map<LeadSource, Long> month = counts.getOrDefault(p, Map.of());
@@ -255,7 +287,7 @@ public class LeadService {
 			}
 			points.add(new MonthCounts(Period.of(p), sum(month), bySource));
 		}
-		return new LeadTrend(points);
+		return points;
 	}
 
 	/** Campaigns or content a lead of the given kind can name, newest first, matching {@code search}. */
@@ -849,7 +881,7 @@ public class LeadService {
 		return links.content() == null ? null : LinkKind.CONTENT + ":" + links.content().getId();
 	}
 
-	private static long sum(Map<LeadSource, Long> counts) {
+	private static long sum(Map<?, Long> counts) {
 		return counts.values().stream().mapToLong(Long::longValue).sum();
 	}
 

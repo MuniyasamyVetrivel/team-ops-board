@@ -28,7 +28,7 @@ import {
 } from './api';
 import { EMAIL_ENGAGEMENT_LABELS, LEAD_FOLLOW_UP_LABELS, LEAD_RECORD_TYPE_LABELS, LEAD_STATUS_LABELS, LEAD_TYPE_LABELS } from './lead-meta';
 
-type Period = 'month' | 'range' | 'all';
+type Period = 'month' | 'year' | 'range' | 'all';
 
 interface LeadDownloadDialogProps {
   open: boolean;
@@ -36,6 +36,8 @@ interface LeadDownloadDialogProps {
   /** The page's month, for the "this month" choice. */
   month: number;
   year: number;
+  /** The page shows the whole year: start with it chosen. */
+  wholeYear?: boolean;
   /** The page's owner filter, kept in the download. */
   ownerId?: number;
   /** "Today" from the server, the latest date a range can end on. */
@@ -53,9 +55,9 @@ export function LeadDownloadDialog({ open, onOpenChange, ...props }: LeadDownloa
   );
 }
 
-function DownloadForm({ month, year, ownerId, today, initialTypes, onDone }: Omit<LeadDownloadDialogProps, 'open' | 'onOpenChange'> & { onDone: () => void }) {
+function DownloadForm({ month, year, wholeYear, ownerId, today, initialTypes, onDone }: Omit<LeadDownloadDialogProps, 'open' | 'onOpenChange'> & { onDone: () => void }) {
   const [types, setTypes] = useState<LeadType[]>(initialTypes && initialTypes.length > 0 ? initialTypes : LEAD_TYPES);
-  const [period, setPeriod] = useState<Period>('month');
+  const [period, setPeriod] = useState<Period>(wholeYear ? 'year' : 'month');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [channel, setChannel] = useState('');
@@ -98,8 +100,8 @@ function DownloadForm({ month, year, ownerId, today, initialTypes, onDone }: Omi
       ownerId,
       month: period === 'month' ? month : undefined,
       year: period === 'month' ? year : undefined,
-      from: period === 'range' && from ? from : undefined,
-      to: period === 'range' && to ? to : undefined,
+      from: period === 'year' ? `${year}-01-01` : period === 'range' && from ? from : undefined,
+      to: period === 'year' ? `${year}-12-31` : period === 'range' && to ? to : undefined,
     };
     setBusy(true);
     try {
@@ -144,6 +146,7 @@ function DownloadForm({ month, year, ownerId, today, initialTypes, onDone }: Omi
             {(
               [
                 ['month', periodLabel(month, year)],
+                ['year', `All of ${year}`],
                 ['range', 'Date range'],
                 ['all', 'All dates'],
               ] as const

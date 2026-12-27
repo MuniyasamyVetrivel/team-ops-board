@@ -32,6 +32,7 @@ import com.teamops.common.web.PageRequests;
 import com.teamops.common.web.PageResponse;
 import com.teamops.marketing.common.LeadSource;
 import com.teamops.marketing.common.MarketingPeriod;
+import com.teamops.marketing.lead.dto.LeadDtos.AnnualLeads;
 import com.teamops.marketing.lead.dto.LeadDtos.BulkDelete;
 import com.teamops.marketing.lead.dto.LeadDtos.BulkDeleteResult;
 import com.teamops.marketing.lead.dto.LeadDtos.ChangeStatus;
@@ -112,6 +113,14 @@ public class LeadController {
 				: new MarketingPeriod(compareMonth == null ? period.month() : compareMonth,
 						compareYear == null ? period.year() : compareYear);
 		return leadService.summary(period, comparison, ownerId, viewer);
+	}
+
+	/** A whole year at once (this year by default): its twelve months, totals, statuses and top campaigns. */
+	@GetMapping("/annual")
+	@PreAuthorize("hasAuthority('LEAD_VIEW')")
+	public AnnualLeads annual(@RequestParam(required = false) Integer year,
+			@RequestParam(required = false) Long ownerId) {
+		return leadService.annual(year, ownerId);
 	}
 
 	/** Leads per month and source for {@code months} months (default 12, at most 36) ending with month/year. */
