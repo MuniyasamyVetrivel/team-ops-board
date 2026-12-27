@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { HistoryPanel } from '@/features/history/HistoryPanel';
+import { toastDeleted } from '@/features/recycle-bin/undo-toast';
 import { errorMessage } from '@/lib/api/errors';
 import { formatBytes, formatDate, formatRelative } from '@/lib/format';
 import { ACCEPTED_UPLOADS } from '@/lib/uploads';
@@ -121,7 +122,7 @@ function Attachments({ article }: { article: ArticleDetail }) {
                 <Download />
               </Button>
               {article.canEdit && (
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${file.fileName}`} onClick={() => void run(attachments.remove.mutateAsync(file.fileId))}>
+                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${file.fileName}`} onClick={() => void run(attachments.remove.mutateAsync(file.fileId).then(() => toastDeleted(`${file.fileName} removed`, 'ARTICLE_ATTACHMENT', file.id)))}>
                   <Trash2 />
                 </Button>
               )}

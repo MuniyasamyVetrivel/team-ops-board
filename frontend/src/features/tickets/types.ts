@@ -73,6 +73,8 @@ export interface TicketComment {
 }
 
 export interface TicketAttachment {
+  /** The attachment itself (for the recycle bin); downloads and removals use the file id. */
+  id: number;
   fileId: number;
   fileName: string;
   contentType: string;

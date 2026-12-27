@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle, SheetContent } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DetailsWithHistory } from '@/features/history/DetailsWithHistory';
+import { toastDeleted } from '@/features/recycle-bin/undo-toast';
 import { parseLocalDate } from '@/features/tasks/task-meta';
 import { errorMessage } from '@/lib/api/errors';
 
@@ -181,7 +182,7 @@ function Attachments({ item, canEdit }: { item: ContentItem; canEdit: boolean })
       canEdit={canEdit}
       uploading={upload.isPending}
       onUpload={(file) => upload.mutateAsync(file)}
-      onRemove={(fileId) => remove.mutateAsync(fileId)}
+      onRemove={(file) => remove.mutateAsync(file.fileId).then(() => toastDeleted(`${file.fileName} removed`, 'CONTENT_ATTACHMENT', file.id))}
       onDownload={(file) => downloadContentAttachment(item.id, file.fileId, file.fileName)}
     />
   );

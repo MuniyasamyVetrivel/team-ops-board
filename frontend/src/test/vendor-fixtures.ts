@@ -54,7 +54,7 @@ export function contract(overrides: Partial<Contract> = {}): Contract {
     renewsOn: '2026-11-06',
     daysUntilRenewal: 20,
     noticeBy: '2026-10-07',
-    documents: [{ fileId: 90, fileName: 'signed contract.pdf', contentType: 'application/pdf', sizeBytes: 48_000, addedBy: null, addedAt: '2026-03-01T04:00:00Z' }],
+    documents: [{ id: 12, fileId: 90, fileName: 'signed contract.pdf', contentType: 'application/pdf', sizeBytes: 48_000, addedBy: null, addedAt: '2026-03-01T04:00:00Z' }],
     version: 1,
     createdAt: '2026-03-01T04:00:00Z',
     updatedAt: '2026-03-01T04:00:00Z',

@@ -400,10 +400,8 @@ public class ContentService {
 	}
 
 	@Transactional
-	public List<Attachment> deleteAttachment(Long id, Long fileId) {
-		ContentAttachment attachment = loadAttachment(id, fileId);
-		attachmentRepository.delete(attachment);
-		fileService.delete(attachment.getFile());
+	public List<Attachment> deleteAttachment(Long id, Long fileId, AuthenticatedUser actor) {
+		recycleBin.moveToBin(loadAttachment(id, fileId), actor);
 		return attachmentList(id);
 	}
 
@@ -415,7 +413,7 @@ public class ContentService {
 	}
 
 	private ContentAttachment loadAttachment(Long id, Long fileId) {
-		return attachmentRepository.findById(new ContentAttachment.Id(id, fileId))
+		return attachmentRepository.findByContentItemIdAndFileId(id, fileId)
 			.orElseThrow(() -> ApiException.notFound("ATTACHMENT_NOT_FOUND", "Attachment not found"));
 	}
 

@@ -324,10 +324,10 @@ class VendorIT {
 				"$.content[?(@.action == 'VENDOR_CONTRACT_CREATED')].details.value")).singleElement()
 			.satisfies(value -> assertThat(String.valueOf(value)).startsWith("42000"));
 
-		// Removing a document deletes the file; a purged contract takes its documents and files with it.
+		// A removed document keeps its file in the bin; a purged contract takes its documents and files with it, those too.
 		as(adminToken, delete(API + "/contracts/" + contractId + "/documents/" + fileId)).andExpect(status().isOk())
 			.andExpect(jsonPath("$").isEmpty());
-		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM files WHERE id = ?", Integer.class, fileId)).isZero();
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM files WHERE id = ?", Integer.class, fileId)).isOne();
 		Long secondFile = ((Number) JsonPath.read(body(as(adminToken,
 				multipart(API + "/contracts/" + contractId + "/documents").file(pdf))), "$[0].fileId")).longValue();
 		as(adminToken, delete(API + "/contracts/" + contractId)).andExpect(status().isNoContent());
@@ -336,6 +336,10 @@ class VendorIT {
 		as(adminToken, post("/api/recycle-bin/%d/purge".formatted(item)).contentType(MediaType.APPLICATION_JSON)
 			.content("{\"confirm\":\"Microsoft %s – Microsoft 365 E3\"}".formatted(nonce))).andExpect(status().isNoContent());
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM files WHERE id = ?", Integer.class, secondFile)).isZero();
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM files WHERE id = ?", Integer.class, fileId)).isZero();
+		assertThat(jdbc.queryForObject(
+				"SELECT COUNT(*) FROM recycle_bin_items WHERE entity_type = 'VENDOR_CONTRACT_DOCUMENT' AND label LIKE ?",
+				Integer.class, "%" + nonce + "%")).isZero();
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM vendor_contracts WHERE id = ?", Integer.class, contractId))
 			.isZero();
 	}

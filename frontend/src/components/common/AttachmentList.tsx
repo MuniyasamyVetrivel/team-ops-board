@@ -10,6 +10,7 @@ import { formatBytes, formatRelative } from '@/lib/format';
 import { ACCEPTED_UPLOADS } from '@/lib/uploads';
 
 export interface AttachmentFile {
+  id: number;
   fileId: number;
   fileName: string;
   sizeBytes: number;
@@ -23,7 +24,8 @@ interface AttachmentListProps {
   canEdit: boolean;
   uploading: boolean;
   onUpload: (file: File) => Promise<unknown>;
-  onRemove: (fileId: number) => Promise<unknown>;
+  /** Removes the file and says so (with "Undo": removed files go to the recycle bin). */
+  onRemove: (file: AttachmentFile) => Promise<unknown>;
   onDownload: (file: AttachmentFile) => Promise<unknown>;
 }
 
@@ -64,7 +66,7 @@ export function AttachmentList({ files, canEdit, uploading, onUpload, onRemove, 
                 <Download />
               </Button>
               {canEdit && (
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${file.fileName}`} onClick={() => void run(onRemove(file.fileId), `${file.fileName} removed`)}>
+                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${file.fileName}`} onClick={() => void run(onRemove(file))}>
                   <Trash2 />
                 </Button>
               )}

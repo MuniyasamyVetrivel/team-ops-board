@@ -408,6 +408,8 @@ Deleting a task, announcement, calendar event, employee, important day, marketin
 | POST | `/api/recycle-bin/undo` | Signed in | `{entityType, entityId}`. Restores a record the caller deleted in the last two minutes (any time with `RECYCLE_BIN_MANAGE`); answers like restore. 404 when the caller did not delete it, 409 `UNDO_EXPIRED` after two minutes |
 | POST | `/api/recycle-bin/{id}/purge` | `RECYCLE_BIN_MANAGE` and `RECYCLE_BIN_PURGE` | `{confirm}` must equal the item's `confirmationText` (case and surrounding spaces ignored), else 400 `CONFIRMATION_MISMATCH`. Deletes the record and its children for good, with their stored files. 409 `PURGE_BLOCKED` while other records still point to it |
 
+Comments and replies, checklist items, attachments (tasks, tickets, articles, content, celebrations, vendor contracts), project milestones and risks go to the bin on their own too (V49), with their stored file. They are named after their record ("notes.txt (TSK-000012)"; an internal note without its text), a restore answers 409 `PARENT_IN_RECYCLE_BIN` while that record is itself in the bin, and the record's permanent delete takes them along. Attachment lists carry the attachment's `id` (for `/undo`) next to its `fileId` (for downloads and removals). A name over 60 characters is confirmed as "Task comment #7".
+
 Items older than the `recycleBin.retentionDays` setting (Admin Settings, default 90) are permanently deleted every night (`RECYCLE_BIN_PURGE_CRON`, default 02:30 in `APP_TIME_ZONE`). Deletes, restores and permanent deletes appear in the record's history (`RECORD_DELETED`, `RECORD_RESTORED`, `RECORD_PURGED`).
 
 ### Backups: `/api/admin/backups` and `/api/admin/data-export`

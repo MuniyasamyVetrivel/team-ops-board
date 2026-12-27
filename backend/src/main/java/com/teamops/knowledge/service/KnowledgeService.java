@@ -39,6 +39,7 @@ import com.teamops.knowledge.entity.KnowledgeCategory;
 import com.teamops.knowledge.repository.ArticleAttachmentRepository;
 import com.teamops.knowledge.repository.KnowledgeArticleRepository;
 import com.teamops.knowledge.repository.KnowledgeCategoryRepository;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.tag.Tag;
 import com.teamops.tag.TagService;
 import com.teamops.user.dto.UserSummary;
@@ -77,6 +78,8 @@ public class KnowledgeService {
 	private final AuditService auditService;
 
 	private final BusinessCalendar calendar;
+
+	private final RecycleBinService recycleBin;
 
 	@Transactional(readOnly = true)
 	public List<CategoryResponse> categories() {
@@ -183,9 +186,7 @@ public class KnowledgeService {
 	@Transactional
 	public ArticleDetail deleteAttachment(Long id, Long fileId, AuthenticatedUser actor) {
 		KnowledgeArticle article = editable(id, actor);
-		ArticleAttachment attachment = loadAttachment(id, fileId);
-		attachmentRepository.delete(attachment);
-		fileService.delete(attachment.getFile());
+		recycleBin.moveToBin(loadAttachment(id, fileId), actor);
 		return toDetail(article, actor);
 	}
 
@@ -243,7 +244,7 @@ public class KnowledgeService {
 	}
 
 	private ArticleAttachment loadAttachment(Long articleId, Long fileId) {
-		return attachmentRepository.findById(new ArticleAttachment.Id(articleId, fileId))
+		return attachmentRepository.findByArticleIdAndFileId(articleId, fileId)
 			.orElseThrow(() -> ApiException.notFound("ATTACHMENT_NOT_FOUND", "Attachment not found"));
 	}
 

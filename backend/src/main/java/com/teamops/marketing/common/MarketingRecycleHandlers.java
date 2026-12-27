@@ -3,6 +3,7 @@ package com.teamops.marketing.common;
 import java.time.Month;
 import java.time.format.TextStyle;
 import java.util.Locale;
+import java.util.Map;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +20,7 @@ import com.teamops.marketing.seo.entity.SeoKeyword;
 import com.teamops.marketing.seo.entity.SeoPage;
 import com.teamops.marketing.target.entity.MarketingTarget;
 import com.teamops.marketing.target.entity.TargetType;
+import com.teamops.recyclebin.service.ChildRecycleHandler;
 import com.teamops.recyclebin.service.RecycleBinHandler;
 import com.teamops.recyclebin.service.RecycleBinService;
 
@@ -35,7 +37,7 @@ class MarketingRecycleHandlers {
 
 	@Bean
 	RecycleBinHandler<ContentItem> contentRecycleHandler(ContentItemRepository contentRepository,
-			ContentAttachmentRepository attachmentRepository, FileService fileService) {
+			ContentAttachmentRepository attachmentRepository, FileService fileService, RecycleBinService recycleBin) {
 		return new RecycleBinHandler<>() {
 
 			@Override
@@ -53,6 +55,7 @@ class MarketingRecycleHandlers {
 
 			@Override
 			public void beforePurge(ContentItem item) {
+				recycleBin.purgeChildren(ContentAttachment.class, Map.of("content_item_id", item.getId()));
 				for (ContentAttachment attachment : attachmentRepository.findByContentItemIdOrderByAddedAtAsc(item.getId())) {
 					attachmentRepository.delete(attachment);
 					fileService.delete(attachment.getFile());
@@ -134,6 +137,16 @@ class MarketingRecycleHandlers {
 			}
 
 		};
+	}
+
+	@Bean
+	RecycleBinHandler<ContentAttachment> contentAttachmentRecycleHandler(RecycleBinService recycleBin,
+			FileService fileService) {
+		return ChildRecycleHandler.ofFile(ContentAttachment.class, a -> a.getContentItem().getTitle(),
+				a -> a.getContentItem().getOwner() == null ? null : a.getContentItem().getOwner().getDepartment(),
+				a -> recycleBin.requireParentLive(ContentItem.class, a.getContentItem().getId(), "attachment",
+						"content item"),
+				fileService);
 	}
 
 }

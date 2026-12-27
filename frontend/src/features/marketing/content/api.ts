@@ -47,6 +47,8 @@ export interface ContentItem {
 
 /** Mirrors ContentDtos.Attachment. */
 export interface ContentAttachment {
+  /** The attachment itself (for the recycle bin); downloads and removals use the file id. */
+  id: number;
   fileId: number;
   fileName: string;
   contentType: string;

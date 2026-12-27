@@ -3,10 +3,12 @@ package com.teamops.recyclebin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +23,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 
 import com.jayway.jsonpath.JsonPath;
 import com.teamops.department.repository.DepartmentRepository;
+import com.teamops.project.repository.ProjectQuery;
 import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.support.IntegrationUsers;
 import com.teamops.user.entity.RoleCodes;
@@ -63,6 +67,9 @@ class RecycleBinIT {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private ProjectQuery projectQuery;
 
 	private IntegrationUsers users;
 
@@ -172,6 +179,99 @@ class RecycleBinIT {
 			.getResponse()
 			.getContentAsString(), "$.content[?(@.entityType == 'TASK')].action");
 		assertThat(actions).contains("RECORD_DELETED", "RECORD_RESTORED", "TASK_DELETED", "RECORD_CREATED");
+	}
+
+	@Test
+	void commentsChecklistItemsAndAttachmentsGoToTheBinOnTheirOwn() throws Exception {
+		Long taskId = createTask("Children " + nonce);
+		String task = "/api/tasks/" + taskId;
+		String code = jdbc.queryForObject("SELECT code FROM tasks WHERE id = ?", String.class, taskId);
+		Long commentId = lastId(as(employeeToken, post(task + "/comments").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"body\":\"Bring me back\"}")), "comments");
+		Long itemId = lastId(as(managerToken, post(task + "/checklist").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"content\":\"Tick me\"}")), "checklist");
+		String attached = as(managerToken, multipart(task + "/attachments")
+			.file(new MockMultipartFile("file", "notes.txt", "text/plain", "some notes".getBytes())))
+			.andExpect(status().isOk())
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+		Long attachmentId = ((Number) JsonPath.read(attached, "$.attachments[0].id")).longValue();
+		Long fileId = ((Number) JsonPath.read(attached, "$.attachments[0].fileId")).longValue();
+
+		as(employeeToken, delete(task + "/comments/" + commentId)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.comments").isEmpty());
+		as(managerToken, delete(task + "/checklist/" + itemId)).andExpect(jsonPath("$.checklist").isEmpty());
+		as(managerToken, delete(task + "/attachments/" + fileId)).andExpect(jsonPath("$.attachments").isEmpty());
+		as(managerToken, get(task + "/attachments/" + fileId)).andExpect(status().isNotFound());
+
+		// Whoever deleted it can undo it at once, attachments with their file.
+		as(employeeToken, post("/api/recycle-bin/undo").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"entityType\":\"TASK_COMMENT\",\"entityId\":%d}".formatted(commentId)))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.label").value("Comment on " + code + ": Bring me back"));
+		as(adminToken, post("/api/recycle-bin/%d/restore".formatted(binItem(adminToken, "TASK_ATTACHMENT", attachmentId))))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.label").value("notes.txt (" + code + ")"));
+		as(managerToken, get(task + "/attachments/" + fileId)).andExpect(status().isOk());
+
+		// A checklist item waits for its task; the task's permanent delete takes it, and the binned file, along.
+		as(managerToken, delete(task + "/attachments/" + fileId)).andExpect(status().isOk());
+		as(managerToken, delete(task)).andExpect(status().isNoContent());
+		Long binnedItem = binItem(adminToken, "TASK_CHECKLIST_ITEM", itemId);
+		as(adminToken, post("/api/recycle-bin/%d/restore".formatted(binnedItem))).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("PARENT_IN_RECYCLE_BIN"));
+		purge(binItem(adminToken, "TASK", taskId));
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM recycle_bin_items WHERE department_id = ?", Long.class,
+				departmentId)).isZero();
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM files WHERE id = ?", Long.class, fileId)).isZero();
+	}
+
+	@Test
+	void ticketRepliesAndProjectMilestonesAndRisksGoToTheBin() throws Exception {
+		Long projectId = id(as(managerToken, post("/api/projects").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"name\":\"Bin %s\",\"departmentId\":%d}".formatted(nonce, departmentId)))
+			.andExpect(status().isCreated()));
+		Long ticketId = null;
+		try {
+			String project = "/api/projects/" + projectId;
+			Long milestoneId = lastId(as(managerToken, post(project + "/milestones").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"Beta\",\"dueDate\":\"2020-01-01\",\"status\":\"PLANNED\"}")), "milestones");
+			Long riskId = lastId(as(managerToken, post(project + "/risks").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"title\":\"Late\",\"probability\":\"LOW\",\"impact\":\"LOW\",\"status\":\"OPEN\"}")), "risks");
+			as(managerToken, delete(project + "/milestones/" + milestoneId)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.milestones").isEmpty());
+			as(managerToken, delete(project + "/risks/" + riskId)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.risks").isEmpty());
+			// Reports count with hand-written SQL: a deleted milestone or risk no longer counts.
+			ProjectQuery.Stats stats = projectQuery.stats(List.of(projectId), LocalDate.now());
+			assertThat(stats.milestonesOf(projectId).total()).isZero();
+			assertThat(stats.openRisksOf(projectId)).isZero();
+			for (Map.Entry<String, Long> child : Map.of("PROJECT_MILESTONE", milestoneId, "PROJECT_RISK", riskId).entrySet()) {
+				as(adminToken, post("/api/recycle-bin/%d/restore".formatted(binItem(adminToken, child.getKey(), child.getValue()))))
+					.andExpect(status().isOk());
+			}
+			as(managerToken, get(project)).andExpect(jsonPath("$.milestones[0].name").value("Beta"))
+				.andExpect(jsonPath("$.risks[0].title").value("Late"));
+
+			ticketId = id(as(employeeToken, post("/api/tickets").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"subject\":\"Bin %s\",\"description\":\"Help\",\"departmentId\":%d,\"priority\":\"LOW\",\"categoryId\":%d}"
+					.formatted(nonce, departmentId, jdbc.queryForObject("SELECT MIN(id) FROM ticket_categories", Long.class)))).andExpect(status().isCreated()));
+			String ticket = "/api/tickets/" + ticketId;
+			Long noteId = lastId(as(adminToken, post(ticket + "/comments").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"body\":\"Private words\",\"internal\":true}")), "comments");
+			as(adminToken, delete(ticket + "/comments/" + noteId)).andExpect(jsonPath("$.comments").isEmpty());
+			Long noteItem = binItem(adminToken, "TICKET_COMMENT", noteId);
+			assertThat(jdbc.queryForObject("SELECT label FROM recycle_bin_items WHERE id = ?", String.class, noteItem))
+				.startsWith("Internal note on TKT-")
+				.doesNotContain("Private");
+			as(adminToken, post("/api/recycle-bin/%d/restore".formatted(noteItem))).andExpect(status().isOk());
+			as(adminToken, get(ticket)).andExpect(jsonPath("$.comments[0].body").value("Private words"));
+		}
+		finally {
+			jdbc.update("DELETE FROM projects WHERE id = ?", projectId);
+			jdbc.update("DELETE FROM tickets WHERE id = ?", ticketId);
+		}
 	}
 
 	@Test
@@ -367,6 +467,13 @@ class RecycleBinIT {
 	private String page(String url) {
 		return "{\"url\":\"%s\",\"title\":\"Bin page\",\"pageType\":\"SERVICE\",\"departmentId\":%d,\"ownerId\":%d}"
 			.formatted(url, departmentId, marketerId);
+	}
+
+	/** The id of the last record in one of the returned detail's lists. */
+	private static Long lastId(ResultActions result, String list) throws Exception {
+		String body = result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		List<Number> ids = JsonPath.read(body, "$.%s[*].id".formatted(list));
+		return ids.get(ids.size() - 1).longValue();
 	}
 
 	private static Long id(ResultActions result) throws Exception {

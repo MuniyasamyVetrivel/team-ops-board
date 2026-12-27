@@ -2,8 +2,10 @@ package com.teamops.ticket.entity;
 
 import com.teamops.common.audit.AuditRef;
 import com.teamops.common.audit.AuditedChild;
-import com.teamops.common.persistence.BaseEntity;
+import com.teamops.common.persistence.SoftDeletableEntity;
 import com.teamops.user.entity.User;
+
+import org.hibernate.annotations.SQLRestriction;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -19,7 +21,8 @@ import lombok.Setter;
 @Setter
 @Entity
 @Table(name = "ticket_comments")
-public class TicketComment extends BaseEntity implements AuditedChild {
+@SQLRestriction(SoftDeletableEntity.NOT_DELETED)
+public class TicketComment extends SoftDeletableEntity implements AuditedChild {
 
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
 	@JoinColumn(name = "ticket_id", nullable = false)

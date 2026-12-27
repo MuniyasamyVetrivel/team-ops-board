@@ -186,8 +186,9 @@ public class ContentController {
 
 	@DeleteMapping("/{id}/attachments/{fileId}")
 	@PreAuthorize("hasAuthority('CONTENT_EDIT')")
-	public List<Attachment> deleteAttachment(@PathVariable Long id, @PathVariable Long fileId) {
-		return contentService.deleteAttachment(id, fileId);
+	public List<Attachment> deleteAttachment(@PathVariable Long id, @PathVariable Long fileId,
+			@AuthenticationPrincipal AuthenticatedUser actor) {
+		return contentService.deleteAttachment(id, fileId, actor);
 	}
 
 	/** Month filter only when given (a year alone is not a month). */

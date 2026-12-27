@@ -11,12 +11,17 @@ import org.springframework.context.annotation.Configuration;
 import com.teamops.celebration.entity.Employee;
 import com.teamops.celebration.entity.ImportantDay;
 import com.teamops.celebration.entity.MarketingEvent;
+import com.teamops.celebration.entity.OccasionAttachment;
 import com.teamops.celebration.entity.OccasionKind;
 import com.teamops.celebration.repository.EmployeeRepository;
+import com.teamops.celebration.repository.ImportantDayRepository;
+import com.teamops.celebration.repository.MarketingEventRepository;
 import com.teamops.common.exception.ApiException;
 import com.teamops.common.storage.FileService;
 import com.teamops.common.storage.StoredFile;
+import com.teamops.recyclebin.service.ChildRecycleHandler;
 import com.teamops.recyclebin.service.RecycleBinHandler;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.user.repository.UserRepository;
 
 /**
@@ -117,6 +122,23 @@ class CelebrationRecycleHandlers {
 			}
 
 		};
+	}
+
+	@Bean
+	RecycleBinHandler<OccasionAttachment> occasionAttachmentRecycleHandler(ImportantDayRepository days,
+			MarketingEventRepository events, RecycleBinService recycleBin, FileService fileService) {
+		return ChildRecycleHandler.ofFile(OccasionAttachment.class,
+				a -> (a.getSubjectType() == OccasionKind.EVENT
+						? events.findById(a.getSubjectId()).map(MarketingEvent::getTitle)
+						: days.findById(a.getSubjectId()).map(ImportantDay::getName)).orElse("Celebrations"),
+				a -> null, a -> {
+					if (a.getSubjectType() == OccasionKind.EVENT) {
+						recycleBin.requireParentLive(MarketingEvent.class, a.getSubjectId(), "attachment", "event");
+					}
+					else {
+						recycleBin.requireParentLive(ImportantDay.class, a.getSubjectId(), "attachment", "important day");
+					}
+				}, fileService);
 	}
 
 }

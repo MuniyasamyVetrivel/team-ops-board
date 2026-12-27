@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/lib/api/client';
 import { cleanParams, type PageResponse, type UserSummary } from '@/lib/api/types';
 
-import type { HistoryRecordType } from '@/features/history/api';
+import type { ChildRecordType, HistoryRecordType } from '@/features/history/api';
 
 /**
  * Mirrors RecycleBinDtos.Item. {@code purgeOn} is the business day the item is deleted for good automatically and
@@ -118,6 +118,6 @@ export function usePurgeItem() {
 }
 
 /** Undoes a delete just made (the person who deleted it, within two minutes; see the "Undo" toast). */
-export async function undoDelete(entityType: HistoryRecordType, entityId: number): Promise<Restored> {
+export async function undoDelete(entityType: HistoryRecordType | ChildRecordType, entityId: number): Promise<Restored> {
   return (await api.post<Restored>('/recycle-bin/undo', { entityType, entityId })).data;
 }

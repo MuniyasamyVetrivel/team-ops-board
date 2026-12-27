@@ -29,6 +29,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCanViewHistory } from '@/features/history/api';
 import { RecordHistory } from '@/features/history/RecordHistory';
+import { toastDeleted } from '@/features/recycle-bin/undo-toast';
 import { TaskDrawer } from '@/features/tasks/TaskDrawer';
 import { TaskTable } from '@/features/tasks/TaskTable';
 import { useProjectOptions, useTasks } from '@/features/tasks/api';
@@ -242,7 +243,7 @@ function MilestonesSection({ project }: { project: ProjectDetail }) {
                   <Button variant="ghost" size="icon" className="size-8" aria-label={`Edit ${m.name}`} onClick={() => setEditing(m)}>
                     <Pencil />
                   </Button>
-                  <Button variant="ghost" size="icon" className="size-8" aria-label={`Delete ${m.name}`} onClick={() => void attempt(milestones.remove.mutateAsync(m.id), 'Milestone deleted')}>
+                  <Button variant="ghost" size="icon" className="size-8" aria-label={`Delete ${m.name}`} onClick={() => void attempt(milestones.remove.mutateAsync(m.id).then(() => toastDeleted('Milestone deleted', 'PROJECT_MILESTONE', m.id)))}>
                     <Trash2 />
                   </Button>
                 </div>
@@ -307,7 +308,7 @@ function RisksSection({ project }: { project: ProjectDetail }) {
                     <Button variant="ghost" size="icon" className="size-8" aria-label={`Edit ${r.title}`} onClick={() => setEditing(r)}>
                       <Pencil />
                     </Button>
-                    <Button variant="ghost" size="icon" className="size-8" aria-label={`Delete ${r.title}`} onClick={() => void attempt(risks.remove.mutateAsync(r.id), 'Risk deleted')}>
+                    <Button variant="ghost" size="icon" className="size-8" aria-label={`Delete ${r.title}`} onClick={() => void attempt(risks.remove.mutateAsync(r.id).then(() => toastDeleted('Risk deleted', 'PROJECT_RISK', r.id)))}>
                       <Trash2 />
                     </Button>
                   </div>

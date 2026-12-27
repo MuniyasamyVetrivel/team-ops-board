@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/features/auth/use-auth';
+import { toastDeleted } from '@/features/recycle-bin/undo-toast';
 import { errorMessage } from '@/lib/api/errors';
 import { formatBytes, formatRelative } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -81,7 +82,7 @@ export function ConversationSection({ ticket }: { ticket: TicketDetail }) {
                   className="size-7"
                   aria-label="Delete reply"
                   disabled={comments.remove.isPending}
-                  onClick={() => void attempt(comments.remove.mutateAsync(comment.id))}
+                  onClick={() => void attempt(comments.remove.mutateAsync(comment.id)).then((ok) => ok && toastDeleted(comment.internal ? 'Note deleted' : 'Reply deleted', 'TICKET_COMMENT', comment.id))}
                 >
                   <Trash2 className="size-3.5" />
                 </Button>
@@ -164,7 +165,7 @@ export function TicketFilesSection({ ticket }: { ticket: TicketDetail }) {
                 <Download />
               </Button>
               {(file.addedBy?.id === user?.id || ticket.permissions.canWork) && (
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${file.fileName}`} onClick={() => void attempt(attachments.remove.mutateAsync(file.fileId))}>
+                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${file.fileName}`} onClick={() => void attempt(attachments.remove.mutateAsync(file.fileId)).then((ok) => ok && toastDeleted(`${file.fileName} removed`, 'TICKET_ATTACHMENT', file.id))}>
                   <Trash2 />
                 </Button>
               )}

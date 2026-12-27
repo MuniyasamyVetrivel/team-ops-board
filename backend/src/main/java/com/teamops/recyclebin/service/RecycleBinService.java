@@ -63,6 +63,7 @@ import com.teamops.user.repository.UserRepository;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
+import jakarta.persistence.Query;
 import jakarta.persistence.Table;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
@@ -90,6 +91,8 @@ public class RecycleBinService {
 			"keyword", "referringDomain", "url");
 
 	private static final int PURGE_BATCH = 200;
+
+	private static final int MAX_CONFIRMATION = 60;
 
 	/** How long the person who deleted a record may undo it without RECYCLE_BIN_MANAGE (the "Undo" toast). */
 	public static final Duration UNDO_WINDOW = Duration.ofMinutes(2);
@@ -175,7 +178,16 @@ public class RecycleBinService {
 	public void requireNotInBin(Class<? extends SoftDeletableEntity> entityClass, Map<String, ?> columns,
 			String what) {
 		BinType type = typeOf(RecordTypes.typeOf(entityClass));
-		StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM ").append(type.table()).append(" WHERE deleted_at IS NOT NULL");
+		if (((Number) deletedRows("COUNT(*)", type, columns).getSingleResult()).longValue() > 0) {
+			throw ApiException.conflict("IN_RECYCLE_BIN", what + " belongs to a deleted " + RecordTypes.labelOf(type.type())
+				.toLowerCase(Locale.ROOT) + " in the recycle bin. Restore it, or ask a Super Admin to delete it permanently.");
+		}
+	}
+
+	/** Rows of a type that are in the bin and have these column values. */
+	private Query deletedRows(String select, BinType type, Map<String, ?> columns) {
+		StringBuilder sql = new StringBuilder("SELECT ").append(select).append(" FROM ").append(type.table())
+			.append(" WHERE deleted_at IS NOT NULL");
 		List<Object> values = new ArrayList<>();
 		columns.forEach((column, value) -> {
 			if (!column.matches("[a-z_]+")) {
@@ -193,16 +205,23 @@ public class RecycleBinService {
 		for (int i = 0; i < values.size(); i++) {
 			query.setParameter(i + 1, values.get(i));
 		}
-		if (((Number) query.getSingleResult()).longValue() > 0) {
-			throw ApiException.conflict("IN_RECYCLE_BIN", what + " belongs to a deleted " + RecordTypes.labelOf(type.type())
-				.toLowerCase(Locale.ROOT) + " in the recycle bin. Restore it, or ask a Super Admin to delete it permanently.");
-		}
+		return query;
 	}
 
 	/** Whether a record is in the bin (for restore checks of records that belong to another one). */
 	@Transactional(readOnly = true)
 	public boolean isInBin(Class<? extends SoftDeletableEntity> entityClass, Long id) {
 		return id != null && items.findByEntityTypeAndEntityId(RecordTypes.typeOf(entityClass), id).isPresent();
+	}
+
+	/** For restore checks: 409 while the record a child belongs to is itself in the bin ("comment", "task"). */
+	@Transactional(readOnly = true)
+	public void requireParentLive(Class<? extends SoftDeletableEntity> parentClass, Long parentId, String child,
+			String parent) {
+		if (isInBin(parentClass, parentId)) {
+			throw ApiException.conflict("PARENT_IN_RECYCLE_BIN", "This " + child + "'s " + parent
+					+ " is in the recycle bin. Restore the " + parent + " first.");
+		}
 	}
 
 	// --- reading ----------------------------------------------------------------------------------------------
@@ -378,6 +397,19 @@ public class RecycleBinService {
 		items.delete(item);
 	}
 
+	/**
+	 * Deletes for good the children of a purged record that were already in the bin on their own, so neither their bin
+	 * entries nor their stored files are left behind. Called from the parent's {@code beforePurge}; {@code columns}
+	 * are the child table's columns that point at the parent.
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void purgeChildren(Class<? extends SoftDeletableEntity> childClass, Map<String, ?> columns) {
+		BinType type = typeOf(RecordTypes.typeOf(childClass));
+		for (Object id : deletedRows("id", type, columns).getResultList()) {
+			items.findByEntityTypeAndEntityId(type.type(), ((Number) id).longValue()).ifPresent(this::purgeItem);
+		}
+	}
+
 	// --- access -----------------------------------------------------------------------------------------------
 
 	/** The controller already requires the permission; checked again so no other caller skips it. */
@@ -474,9 +506,10 @@ public class RecycleBinService {
 				: confirmationText(item);
 	}
 
-	/** The item's name, or "Marketing target #12" when it has none. */
+	/** The item's name, or "Marketing target #12" when it has none or one too long to type (a comment's text). */
 	static String confirmationText(RecycleBinItem item) {
-		return StringUtils.hasText(item.getLabel()) ? item.getLabel().trim()
+		return StringUtils.hasText(item.getLabel()) && item.getLabel().trim().length() <= MAX_CONFIRMATION
+				? item.getLabel().trim()
 				: RecordTypes.labelOf(item.getEntityType()) + " #" + item.getEntityId();
 	}
 

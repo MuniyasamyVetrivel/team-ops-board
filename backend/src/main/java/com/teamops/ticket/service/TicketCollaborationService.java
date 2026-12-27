@@ -13,6 +13,7 @@ import com.teamops.common.security.AuthenticatedUser;
 import com.teamops.common.storage.FileService;
 import com.teamops.common.storage.StoredFile;
 import com.teamops.notification.entity.NotificationType;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.ticket.dto.TicketDtos.TicketDetail;
 import com.teamops.ticket.entity.Ticket;
 import com.teamops.ticket.entity.TicketAttachment;
@@ -50,6 +51,8 @@ public class TicketCollaborationService {
 	private final FileService fileService;
 
 	private final BusinessCalendar calendar;
+
+	private final RecycleBinService recycleBin;
 
 	public TicketDetail addComment(Long ticketId, String body, boolean internal, AuthenticatedUser actor) {
 		TicketAccess access = ticketService.access(actor);
@@ -103,7 +106,7 @@ public class TicketCollaborationService {
 		if (!author && !access.canWork(ticket)) {
 			throw ApiException.forbidden("FORBIDDEN", "You cannot delete this reply");
 		}
-		commentRepository.delete(comment);
+		recycleBin.moveToBin(comment, actor);
 		return ticketService.toDetail(ticket, access);
 	}
 
@@ -135,8 +138,7 @@ public class TicketCollaborationService {
 			throw ApiException.forbidden("FORBIDDEN", "You cannot remove this attachment");
 		}
 		String name = attachment.getFile().getOriginalName();
-		attachmentRepository.delete(attachment);
-		fileService.delete(attachment.getFile());
+		recycleBin.moveToBin(attachment, actor);
 		ticketService.history(ticket, actor, "attachment removed", name, null);
 		return ticketService.toDetail(ticket, access);
 	}
@@ -182,7 +184,7 @@ public class TicketCollaborationService {
 	}
 
 	private TicketAttachment loadAttachment(Long ticketId, Long fileId) {
-		return attachmentRepository.findById(new TicketAttachment.Id(ticketId, fileId))
+		return attachmentRepository.findByTicketIdAndFileId(ticketId, fileId)
 			.orElseThrow(() -> ApiException.notFound("ATTACHMENT_NOT_FOUND", "Attachment not found"));
 	}
 

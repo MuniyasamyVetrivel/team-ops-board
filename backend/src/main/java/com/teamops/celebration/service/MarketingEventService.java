@@ -168,7 +168,7 @@ public class MarketingEventService {
 
 	@Transactional
 	public List<Attachment> deleteAttachment(Long id, Long fileId, AuthenticatedUser actor, ClientInfo client) {
-		String name = attachments.delete(OccasionKind.EVENT, id, fileId);
+		String name = attachments.delete(OccasionKind.EVENT, id, fileId, actor);
 		auditService.record(AuditAction.MARKETING_EVENT_UPDATED, actor.id(), ENTITY, id,
 				Map.of("attachmentRemoved", name), client);
 		return attachments.list(OccasionKind.EVENT, id);

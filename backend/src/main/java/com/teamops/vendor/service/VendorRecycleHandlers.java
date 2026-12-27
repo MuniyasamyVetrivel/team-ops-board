@@ -4,8 +4,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.teamops.common.exception.ApiException;
+import com.teamops.common.storage.FileService;
+import com.teamops.recyclebin.service.ChildRecycleHandler;
 import com.teamops.recyclebin.service.RecycleBinHandler;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.vendor.entity.VendorContract;
+import com.teamops.vendor.entity.VendorContractDocument;
+import com.teamops.vendor.repository.VendorContractDocumentRepository;
 import com.teamops.vendor.repository.VendorRepository;
 
 /**
@@ -45,6 +50,20 @@ class VendorRecycleHandlers {
 			}
 
 		};
+	}
+
+	@Bean
+	RecycleBinHandler<VendorContractDocument> contractDocumentRecycleHandler(RecycleBinService recycleBin,
+			VendorContractDocumentRepository documents, FileService fileService) {
+		return ChildRecycleHandler.ofFile(VendorContractDocument.class,
+				d -> d.getContract().getVendor().getName() + " – " + d.getContract().getTitle(), d -> null, d -> {
+					recycleBin.requireParentLive(VendorContract.class, d.getContract().getId(), "document", "contract");
+					// Already counted here: a restore check runs with the document back in place.
+					if (documents.countByContractId(d.getContract().getId()) > ContractDocumentService.MAX_DOCUMENTS) {
+						throw ApiException.conflict("RESTORE_CONFLICT", "The contract already has "
+								+ ContractDocumentService.MAX_DOCUMENTS + " documents. Remove one first.");
+					}
+				}, fileService);
 	}
 
 }

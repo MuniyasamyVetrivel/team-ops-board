@@ -1,11 +1,12 @@
 package com.teamops.project.entity;
 
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.type.SqlTypes;
 
 import com.teamops.common.audit.AuditRef;
 import com.teamops.common.audit.AuditedChild;
-import com.teamops.common.persistence.BaseEntity;
+import com.teamops.common.persistence.SoftDeletableEntity;
 import com.teamops.user.entity.User;
 
 import jakarta.persistence.Column;
@@ -24,7 +25,8 @@ import lombok.Setter;
 @Setter
 @Entity
 @Table(name = "project_risks")
-public class ProjectRisk extends BaseEntity implements AuditedChild {
+@SQLRestriction(SoftDeletableEntity.NOT_DELETED)
+public class ProjectRisk extends SoftDeletableEntity implements AuditedChild {
 
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
 	@JoinColumn(name = "project_id", nullable = false)

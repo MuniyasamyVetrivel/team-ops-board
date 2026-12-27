@@ -15,8 +15,10 @@ import com.teamops.celebration.entity.OccasionAttachment;
 import com.teamops.celebration.entity.OccasionKind;
 import com.teamops.celebration.repository.OccasionAttachmentRepository;
 import com.teamops.common.exception.ApiException;
+import com.teamops.common.security.AuthenticatedUser;
 import com.teamops.common.storage.FileService;
 import com.teamops.common.storage.StoredFile;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.user.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,8 @@ public class OccasionAttachmentService {
 	private final FileService fileService;
 
 	private final UserRepository userRepository;
+
+	private final RecycleBinService recycleBin;
 
 	public record Download(String fileName, String contentType, long sizeBytes, Resource content) {
 	}
@@ -67,16 +71,16 @@ public class OccasionAttachmentService {
 
 	/** @return the removed file's name, for the subject's audit entry */
 	@Transactional
-	public String delete(OccasionKind kind, Long subjectId, Long fileId) {
+	public String delete(OccasionKind kind, Long subjectId, Long fileId, AuthenticatedUser actor) {
 		OccasionAttachment attachment = load(kind, subjectId, fileId);
-		repository.delete(attachment);
-		fileService.delete(attachment.getFile());
+		recycleBin.moveToBin(attachment, actor);
 		return attachment.getFile().getOriginalName();
 	}
 
-	/** Removes every file of a subject that is being deleted. */
+	/** Removes every file of a subject that is being purged, those in the recycle bin included. */
 	@Transactional
 	public void deleteAll(OccasionKind kind, Long subjectId) {
+		recycleBin.purgeChildren(OccasionAttachment.class, Map.of("subject_type", kind, "subject_id", subjectId));
 		for (OccasionAttachment attachment : repository.findBySubjectTypeAndSubjectIdOrderByAddedAtAsc(kind, subjectId)) {
 			repository.delete(attachment);
 			fileService.delete(attachment.getFile());

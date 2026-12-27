@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Detail, Muted } from '@/features/celebrations/Details';
 import { DetailsWithHistory } from '@/features/history/DetailsWithHistory';
 import { useTool } from '@/features/modules/tool-context';
+import { toastDeleted } from '@/features/recycle-bin/undo-toast';
 import { errorMessage } from '@/lib/api/errors';
 import { formatBytes, formatLocalDate, formatRelative } from '@/lib/format';
 
@@ -112,10 +113,10 @@ function Documents({ contract, canEdit }: { contract: Contract; canEdit: boolean
   const { upload, remove } = useContractDocuments(contract.id);
   const [removing, setRemoving] = useState<number | null>(null);
 
-  async function run(action: Promise<unknown>, success: string) {
+  async function run(action: Promise<unknown>, success?: string) {
     try {
       await action;
-      toast.success(success);
+      if (success) toast.success(success);
     } catch (error) {
       toast.error(errorMessage(error));
     }
@@ -167,7 +168,7 @@ function Documents({ contract, canEdit }: { contract: Contract; canEdit: boolean
               </Button>
               {canEdit &&
                 (removing === d.fileId ? (
-                  <Button variant="ghost" size="sm" className="text-destructive" disabled={remove.isPending} onClick={() => void run(remove.mutateAsync(d.fileId), `${d.fileName} removed`).finally(() => setRemoving(null))}>
+                  <Button variant="ghost" size="sm" className="text-destructive" disabled={remove.isPending} onClick={() => void run(remove.mutateAsync(d.fileId).then(() => toastDeleted(`${d.fileName} removed`, 'VENDOR_CONTRACT_DOCUMENT', d.id))).finally(() => setRemoving(null))}>
                     Confirm
                   </Button>
                 ) : (

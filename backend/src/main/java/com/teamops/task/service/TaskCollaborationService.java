@@ -12,6 +12,7 @@ import com.teamops.common.exception.ApiException;
 import com.teamops.common.security.AuthenticatedUser;
 import com.teamops.common.storage.FileService;
 import com.teamops.common.storage.StoredFile;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.task.dto.TaskDetail;
 import com.teamops.task.entity.Task;
 import com.teamops.task.entity.TaskAttachment;
@@ -52,6 +53,8 @@ public class TaskCollaborationService {
 
 	private final BusinessCalendar calendar;
 
+	private final RecycleBinService recycleBin;
+
 	// --- comments -------------------------------------------------------------------------------------------
 
 	public TaskDetail addComment(Long taskId, String body, AuthenticatedUser actor) {
@@ -88,7 +91,7 @@ public class TaskCollaborationService {
 		if (!author && !access.canEdit(task)) {
 			throw ApiException.forbidden("FORBIDDEN", "You cannot delete this comment");
 		}
-		commentRepository.delete(comment);
+		recycleBin.moveToBin(comment, actor);
 		return taskService.toDetail(task, access);
 	}
 
@@ -119,7 +122,7 @@ public class TaskCollaborationService {
 	public TaskDetail deleteChecklistItem(Long taskId, Long itemId, AuthenticatedUser actor) {
 		TaskAccess access = taskService.access(actor);
 		Task task = editable(taskId, access);
-		checklistRepository.delete(loadChecklistItem(task, itemId));
+		recycleBin.moveToBin(loadChecklistItem(task, itemId), actor);
 		return taskService.toDetail(task, access);
 	}
 
@@ -217,8 +220,7 @@ public class TaskCollaborationService {
 			throw ApiException.forbidden("FORBIDDEN", "You cannot remove this attachment");
 		}
 		String name = attachment.getFile().getOriginalName();
-		attachmentRepository.delete(attachment);
-		fileService.delete(attachment.getFile());
+		recycleBin.moveToBin(attachment, actor);
 		taskService.history(task, actor, "attachment removed", name, null);
 		return taskService.toDetail(task, access);
 	}
@@ -247,7 +249,7 @@ public class TaskCollaborationService {
 	}
 
 	private TaskAttachment loadAttachment(Long taskId, Long fileId) {
-		return attachmentRepository.findById(new TaskAttachment.Id(taskId, fileId))
+		return attachmentRepository.findByTaskIdAndFileId(taskId, fileId)
 			.orElseThrow(() -> ApiException.notFound("ATTACHMENT_NOT_FOUND", "Attachment not found"));
 	}
 

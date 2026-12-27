@@ -50,11 +50,12 @@ public final class CelebrationDtos {
 
 	}
 
-	public record Attachment(Long fileId, String fileName, String contentType, long sizeBytes, UserSummary addedBy,
-			Instant addedAt) {
+	public record Attachment(Long id, Long fileId, String fileName, String contentType,
+			long sizeBytes, UserSummary addedBy, Instant addedAt) {
 
 		public static Attachment of(OccasionAttachment attachment) {
-			return new Attachment(attachment.getFile().getId(), attachment.getFile().getOriginalName(),
+			return new Attachment(attachment.getId(), attachment.getFile().getId(),
+					attachment.getFile().getOriginalName(),
 					attachment.getFile().getContentType(), attachment.getFile().getSizeBytes(),
 					UserSummary.of(attachment.getAddedBy()), attachment.getAddedAt());
 		}

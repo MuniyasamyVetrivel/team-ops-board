@@ -72,7 +72,7 @@ public class ProjectQuery {
 				select m.project_id, count(*) as total,
 				  sum(case when m.status = 'COMPLETED' then 1 else 0 end) as completed,
 				  sum(case when m.status <> 'COMPLETED' and m.due_date < :today then 1 else 0 end) as overdue
-				from project_milestones m where m.project_id in (:ids) group by m.project_id
+				from project_milestones m where m.project_id in (:ids) and m.deleted_at is null group by m.project_id
 				""", params, rs -> {
 			milestones.put(rs.getLong("project_id"),
 					new MilestoneCounts(rs.getLong("total"), rs.getLong("completed"), rs.getLong("overdue")));
@@ -80,7 +80,7 @@ public class ProjectQuery {
 		Map<Long, Long> risks = new HashMap<>();
 		jdbc.query("""
 				select r.project_id, count(*) as open_risks from project_risks r
-				where r.project_id in (:ids) and r.status = 'OPEN' group by r.project_id
+				where r.project_id in (:ids) and r.status = 'OPEN' and r.deleted_at is null group by r.project_id
 				""", params, rs -> {
 			risks.put(rs.getLong("project_id"), rs.getLong("open_risks"));
 		});

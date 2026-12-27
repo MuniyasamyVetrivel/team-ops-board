@@ -53,6 +53,8 @@ export interface OccasionInfo {
 
 /** Mirrors CelebrationDtos.Attachment. */
 export interface OccasionAttachment {
+  /** The attachment itself (for the recycle bin); downloads and removals use the file id. */
+  id: number;
   fileId: number;
   fileName: string;
   contentType: string;

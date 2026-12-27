@@ -45,6 +45,7 @@ import com.teamops.sla.repository.SlaPolicyRepository;
 import com.teamops.sla.service.SlaState;
 import com.teamops.support.SliceAuth;
 import com.teamops.support.TestFixtures;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.ticket.dto.TicketDtos.TicketDetail;
 import com.teamops.ticket.dto.TicketRequests;
 import com.teamops.ticket.entity.Ticket;
@@ -119,7 +120,8 @@ class TicketServiceTest {
 				mock(TicketAttachmentRepository.class), historyRepository, policyRepository, departmentRepository,
 				userRepository, codeGenerator, scopes, settings, notifications, auditService, calendar);
 		collaboration = new TicketCollaborationService(service, commentRepository,
-				mock(TicketAttachmentRepository.class), userRepository, mock(FileService.class), calendar);
+				mock(TicketAttachmentRepository.class), userRepository, mock(FileService.class), calendar,
+				mock(RecycleBinService.class));
 		when(scopes.scopeFor(SliceAuth.EMPLOYEE)).thenReturn(AccessScope.own(4L));
 		when(scopes.scopeFor(OUTSIDER)).thenReturn(AccessScope.own(9L));
 		when(scopes.scopeFor(IT_MANAGER)).thenReturn(AccessScope.departments(3L, Set.of(1L)));

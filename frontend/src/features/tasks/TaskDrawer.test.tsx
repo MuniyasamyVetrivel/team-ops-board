@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api/client';
@@ -125,6 +126,33 @@ describe('TaskDrawer', () => {
     expect(screen.getByRole('tab', { name: /Comments/ })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'History' })).not.toBeInTheDocument();
     expect(historyRequests).toBe(0);
+  });
+
+  it('offers Undo after deleting a comment, which brings it back from the recycle bin', async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(toast, 'success').mockReturnValue(1);
+    const comment = { id: 7, author: null, body: 'Bring me back', edited: false, createdAt: '2026-10-07T10:00:00Z', updatedAt: '2026-10-07T10:00:00Z' };
+    let undone: unknown;
+    mockApi({
+      ...common,
+      'GET /tasks/42': () => taskDetail({ comments: [comment] }),
+      'DELETE /tasks/42/comments/7': () => taskDetail({ comments: [] }),
+      'POST /recycle-bin/undo': (config) => {
+        undone = JSON.parse(config.data as string);
+        return { entityType: 'TASK_COMMENT', entityId: 7, label: 'Comment on TSK-000042: Bring me back' };
+      },
+    });
+    renderPage(<TaskDrawer taskId={42} onClose={() => undefined} />, superAdmin);
+
+    await user.click(await screen.findByRole('tab', { name: /Comments/ }));
+    await user.click(await screen.findByRole('button', { name: 'Delete comment' }));
+    await waitFor(() => expect(screen.queryByText('Bring me back')).not.toBeInTheDocument());
+
+    expect(success).toHaveBeenCalledWith('Comment deleted', expect.anything());
+    const action = success.mock.calls[0]![1]!.action as unknown as { onClick: () => void };
+    action.onClick();
+    await waitFor(() => expect(undone).toEqual({ entityType: 'TASK_COMMENT', entityId: 7 }));
+    success.mockRestore();
   });
 
   it('locks the dates of an assigned task for everyone but a Super Admin', async () => {

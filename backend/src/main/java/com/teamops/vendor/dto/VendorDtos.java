@@ -83,11 +83,12 @@ public final class VendorDtos {
 
 	// --- contracts --------------------------------------------------------------------------------------------
 
-	public record DocumentDto(Long fileId, String fileName, String contentType, long sizeBytes, UserSummary addedBy,
-			Instant addedAt) {
+	public record DocumentDto(Long id, Long fileId, String fileName, String contentType,
+			long sizeBytes, UserSummary addedBy, Instant addedAt) {
 
 		public static DocumentDto of(VendorContractDocument document) {
-			return new DocumentDto(document.getFile().getId(), document.getFile().getOriginalName(),
+			return new DocumentDto(document.getId(), document.getFile().getId(),
+					document.getFile().getOriginalName(),
 					document.getFile().getContentType(), document.getFile().getSizeBytes(),
 					UserSummary.of(document.getAddedBy()), document.getAddedAt());
 		}

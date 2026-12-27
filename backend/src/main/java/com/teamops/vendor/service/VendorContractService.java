@@ -179,7 +179,7 @@ public class VendorContractService {
 	@Transactional
 	public List<DocumentDto> removeDocument(Long id, Long fileId, AuthenticatedUser actor, ClientInfo info) {
 		load(id);
-		StoredFile file = documents.remove(id, fileId);
+		StoredFile file = documents.remove(id, fileId, actor);
 		auditService.record(AuditAction.VENDOR_CONTRACT_DOCUMENT_REMOVED, actor.id(), ENTITY, id,
 				Map.of("fileId", fileId, "fileName", file.getOriginalName()), info);
 		return documents.list(id);

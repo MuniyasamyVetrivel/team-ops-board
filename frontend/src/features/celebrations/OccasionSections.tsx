@@ -4,6 +4,7 @@ import { AttachmentList } from '@/components/common/AttachmentList';
 import { ErrorState } from '@/components/common/ErrorState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toastDeleted } from '@/features/recycle-bin/undo-toast';
 
 import { downloadOccasionFile, useOccasionFileMutations, useOccasionFiles, type LinkedInPost } from './api';
 import { LinkedInBadge } from './CelebrationBadges';
@@ -57,7 +58,7 @@ export function Files({ kind, id, canEdit }: { kind: 'important-days' | 'events'
       canEdit={canEdit}
       uploading={upload.isPending}
       onUpload={(file) => upload.mutateAsync(file)}
-      onRemove={(fileId) => remove.mutateAsync(fileId)}
+      onRemove={(file) => remove.mutateAsync(file.fileId).then(() => toastDeleted(`${file.fileName} removed`, 'OCCASION_ATTACHMENT', file.id))}
       onDownload={(file) => downloadOccasionFile(kind, id, file.fileId, file.fileName)}
     />
   );

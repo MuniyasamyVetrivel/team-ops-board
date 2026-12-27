@@ -49,6 +49,7 @@ import com.teamops.project.repository.ProjectQuery;
 import com.teamops.project.repository.ProjectRepository;
 import com.teamops.project.repository.ProjectRiskRepository;
 import com.teamops.project.repository.ProjectSpecifications;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.user.dto.UserSummary;
 import com.teamops.user.entity.User;
 import com.teamops.user.repository.UserRepository;
@@ -87,6 +88,8 @@ public class ProjectService {
 	private final AuditService auditService;
 
 	private final BusinessCalendar calendar;
+
+	private final RecycleBinService recycleBin;
 
 	/** Projects that can still take new tasks. */
 	public List<ProjectRef> openProjects() {
@@ -220,7 +223,7 @@ public class ProjectService {
 	public ProjectDetail deleteMilestone(Long id, Long milestoneId, AuthenticatedUser actor) {
 		ProjectAccess access = access(actor);
 		Project project = editable(id, access);
-		milestoneRepository.delete(loadMilestone(project, milestoneId));
+		recycleBin.moveToBin(loadMilestone(project, milestoneId), actor);
 		return toDetail(project, access);
 	}
 
@@ -250,7 +253,7 @@ public class ProjectService {
 	public ProjectDetail deleteRisk(Long id, Long riskId, AuthenticatedUser actor) {
 		ProjectAccess access = access(actor);
 		Project project = editable(id, access);
-		riskRepository.delete(loadRisk(project, riskId));
+		recycleBin.moveToBin(loadRisk(project, riskId), actor);
 		return toDetail(project, access);
 	}
 

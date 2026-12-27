@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/features/auth/use-auth';
+import { toastDeleted } from '@/features/recycle-bin/undo-toast';
 import { useTeamDirectory } from '@/features/team/api';
 import { errorMessage } from '@/lib/api/errors';
 import { formatBytes, formatRelative } from '@/lib/format';
@@ -65,7 +66,7 @@ export function CommentsSection({ task }: { task: TaskDetail }) {
                   className="size-7"
                   aria-label="Delete comment"
                   disabled={comments.remove.isPending}
-                  onClick={() => void attempt(comments.remove.mutateAsync(comment.id))}
+                  onClick={() => void attempt(comments.remove.mutateAsync(comment.id)).then((ok) => ok && toastDeleted('Comment deleted', 'TASK_COMMENT', comment.id))}
                 >
                   <Trash2 className="size-3.5" />
                 </Button>
@@ -123,7 +124,7 @@ export function ChecklistSection({ task }: { task: TaskDetail }) {
               />
               <span className={item.done ? 'flex-1 text-sm text-muted-foreground line-through' : 'flex-1 text-sm'}>{item.content}</span>
               {canEdit && (
-                <Button variant="ghost" size="icon" className="size-7" aria-label={`Remove ${item.content}`} onClick={() => void attempt(checklist.remove.mutateAsync(item.id))}>
+                <Button variant="ghost" size="icon" className="size-7" aria-label={`Remove ${item.content}`} onClick={() => void attempt(checklist.remove.mutateAsync(item.id)).then((ok) => ok && toastDeleted('Checklist item removed', 'TASK_CHECKLIST_ITEM', item.id))}>
                   <Trash2 className="size-3.5" />
                 </Button>
               )}
@@ -181,7 +182,7 @@ export function AttachmentsSection({ task }: { task: TaskDetail }) {
                 <Download />
               </Button>
               {(file.addedBy?.id === user?.id || task.permissions.canEdit) && (
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${file.fileName}`} onClick={() => void attempt(attachments.remove.mutateAsync(file.fileId))}>
+                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${file.fileName}`} onClick={() => void attempt(attachments.remove.mutateAsync(file.fileId)).then((ok) => ok && toastDeleted(`${file.fileName} removed`, 'TASK_ATTACHMENT', file.id))}>
                   <Trash2 />
                 </Button>
               )}

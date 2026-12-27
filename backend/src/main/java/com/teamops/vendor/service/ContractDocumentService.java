@@ -1,6 +1,7 @@
 package com.teamops.vendor.service;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -8,8 +9,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.teamops.common.exception.ApiException;
+import com.teamops.common.security.AuthenticatedUser;
 import com.teamops.common.storage.FileService;
 import com.teamops.common.storage.StoredFile;
+import com.teamops.recyclebin.service.RecycleBinService;
 import com.teamops.user.repository.UserRepository;
 import com.teamops.vendor.dto.VendorDtos.DocumentDto;
 import com.teamops.vendor.entity.VendorContract;
@@ -33,6 +36,8 @@ public class ContractDocumentService {
 	private final FileService fileService;
 
 	private final UserRepository userRepository;
+
+	private final RecycleBinService recycleBin;
 
 	public record Download(String fileName, String contentType, long sizeBytes, Resource content) {
 	}
@@ -66,16 +71,16 @@ public class ContractDocumentService {
 
 	/** @return the removed file, for the contract's audit entry */
 	@Transactional
-	public StoredFile remove(Long contractId, Long fileId) {
+	public StoredFile remove(Long contractId, Long fileId, AuthenticatedUser actor) {
 		VendorContractDocument document = load(contractId, fileId);
-		repository.delete(document);
-		fileService.delete(document.getFile());
+		recycleBin.moveToBin(document, actor);
 		return document.getFile();
 	}
 
-	/** Removes every document of a contract that is being purged, stored files included. */
+	/** Removes every document of a contract that is being purged, stored files and those in the recycle bin included. */
 	@Transactional
 	public void removeAll(Long contractId) {
+		recycleBin.purgeChildren(VendorContractDocument.class, Map.of("contract_id", contractId));
 		for (VendorContractDocument document : repository.findByContractIdOrderByAddedAtAscIdAsc(contractId)) {
 			repository.delete(document);
 			fileService.delete(document.getFile());

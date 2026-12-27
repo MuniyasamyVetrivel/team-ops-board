@@ -49,6 +49,20 @@ export type HistoryRecordType =
   | 'SETTING'
   | 'SLA_POLICY';
 
+/** Records that belong to another one: they go to the recycle bin on their own, and their history is their parent's. */
+export type ChildRecordType =
+  | 'TASK_COMMENT'
+  | 'TASK_CHECKLIST_ITEM'
+  | 'TASK_ATTACHMENT'
+  | 'TICKET_COMMENT'
+  | 'TICKET_ATTACHMENT'
+  | 'PROJECT_MILESTONE'
+  | 'PROJECT_RISK'
+  | 'ARTICLE_ATTACHMENT'
+  | 'CONTENT_ATTACHMENT'
+  | 'OCCASION_ATTACHMENT'
+  | 'VENDOR_CONTRACT_DOCUMENT';
+
 export const HISTORY_PAGE_SIZE = 50;
 
 export const historyKeys = {

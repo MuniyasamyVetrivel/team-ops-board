@@ -131,7 +131,7 @@ function item(overrides: Partial<ContentItem>): ContentItem {
 const draft = item({ id: 2, title: 'Test data management for SAP', status: 'DRAFT', url: null, publicationDate: null, leads: 0, attachments: 0, version: 0 });
 const oldPost = item({ id: 3, title: 'Banking QA compliance', publicationDate: '2026-06-10', plannedDate: '2026-06-10', publicationLocked: true, leads: 0, attachments: 0, version: 1 });
 
-const outline: ContentAttachment = { fileId: 41, fileName: 'outline.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sizeBytes: 20_480, addedBy: kavya, addedAt: '2026-10-01T05:00:00Z' };
+const outline: ContentAttachment = { id: 9, fileId: 41, fileName: 'outline.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sizeBytes: 20_480, addedBy: kavya, addedAt: '2026-10-01T05:00:00Z' };
 
 const page = <T,>(content: T[]) => ({ content, page: 0, size: 25, totalElements: content.length, totalPages: 1 });
 const body = (config: InternalAxiosRequestConfig) => JSON.parse(String(config.data)) as Record<string, unknown>;
@@ -237,7 +237,7 @@ describe('ContentPage', () => {
     const removed: InternalAxiosRequestConfig[] = [];
     mockApi(
       routes({
-        'POST /marketing/content/1/attachments': (config) => (uploads.push(config), [outline, { ...outline, fileId: 42, fileName: 'hero.png', sizeBytes: 1024 }]),
+        'POST /marketing/content/1/attachments': (config) => (uploads.push(config), [outline, { ...outline, id: 10, fileId: 42, fileName: 'hero.png', sizeBytes: 1024 }]),
         'DELETE /marketing/content/1/attachments/41': (config) => (removed.push(config), []),
       }),
     );
