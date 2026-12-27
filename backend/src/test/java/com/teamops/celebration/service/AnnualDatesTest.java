@@ -46,4 +46,32 @@ class AnnualDatesTest {
 		assertThat(AnnualDates.next(LEAP_BIRTHDAY, 1997, LocalDate.of(2026, 3, 1))).isEqualTo(LocalDate.of(2027, 2, 28));
 	}
 
+	@Test
+	void aChangedDateMovesUpcomingOccurrencesAcrossTheNewYear() {
+		LocalDate today = LocalDate.of(2026, 12, 28);
+		LocalDate newYearsEve = LocalDate.of(2026, 12, 31);
+		LocalDate newYear = LocalDate.of(2027, 1, 1);
+		var forward = AnnualDates.move(newYearsEve, 2026, newYear, 2027, today);
+		assertThat(forward.apply(newYearsEve)).isEqualTo(newYear);
+		assertThat(forward.apply(LocalDate.of(2027, 12, 31))).isEqualTo(LocalDate.of(2028, 1, 1));
+		assertThat(AnnualDates.move(newYear, 2027, newYearsEve, 2026, today).apply(newYear)).isEqualTo(newYearsEve);
+		// The year typed on a yearly day does not matter: the post never lands in the past.
+		assertThat(AnnualDates.move(newYearsEve, 2026, LocalDate.of(2026, 1, 1), 2026, today).apply(newYearsEve))
+			.isEqualTo(newYear);
+		assertThat(AnnualDates.move(LocalDate.of(1990, 12, 31), 1991, LocalDate.of(1990, 1, 1), 1991, today)
+			.apply(newYearsEve)).as("birthday").isEqualTo(newYear);
+	}
+
+	@Test
+	void aChangeWithinTheYearKeepsTheYear() {
+		LocalDate today = LocalDate.of(2026, 10, 12);
+		LocalDate before = LocalDate.of(2026, 10, 14);
+		assertThat(AnnualDates.move(before, 2026, LocalDate.of(2026, 11, 8), 2026, today).apply(before))
+			.isEqualTo(LocalDate.of(2026, 11, 8));
+		// Only the first year changed: earlier occurrences go, the rest stay where they are.
+		var later = AnnualDates.move(before, 2026, LocalDate.of(2027, 10, 14), 2027, today);
+		assertThat(later.apply(before)).isNull();
+		assertThat(later.apply(LocalDate.of(2027, 10, 14))).isEqualTo(LocalDate.of(2027, 10, 14));
+	}
+
 }

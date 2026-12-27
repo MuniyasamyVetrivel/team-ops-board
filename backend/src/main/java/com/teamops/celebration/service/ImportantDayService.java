@@ -133,9 +133,9 @@ public class ImportantDayService {
 		repository.flush();
 		if (!dateBefore.equals(day.getDate()) || recurrenceBefore != day.getRecurrence()) {
 			LocalDate date = day.getDate();
-			boolean yearly = day.isYearly();
-			linkedInPosts.relocate(OccasionKind.IMPORTANT_DAY, id, calendar.today(), occurrence -> yearly
-					? (occurrence.getYear() < date.getYear() ? null : AnnualDates.in(date, occurrence.getYear())) : date);
+			LocalDate today = calendar.today();
+			linkedInPosts.relocate(OccasionKind.IMPORTANT_DAY, id, today, day.isYearly()
+					? AnnualDates.move(dateBefore, dateBefore.getYear(), date, date.getYear(), today) : occurrence -> date);
 		}
 		if (!changes.isEmpty()) {
 			auditService.record(AuditAction.IMPORTANT_DAY_UPDATED, actor.id(), ENTITY, id, changes.toDetails(), client);

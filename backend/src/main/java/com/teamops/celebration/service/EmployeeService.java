@@ -145,12 +145,15 @@ public class EmployeeService {
 		LocalDate today = calendar.today();
 		if (!bornBefore.equals(employee.getDateOfBirth())) {
 			LocalDate born = employee.getDateOfBirth();
-			linkedInPosts.relocate(OccasionKind.BIRTHDAY, id, today, date -> AnnualDates.in(born, date.getYear()));
+			linkedInPosts.relocate(OccasionKind.BIRTHDAY, id, today, AnnualDates.move(bornBefore,
+					AnnualDates.firstBirthdayYear(bornBefore), born, AnnualDates.firstBirthdayYear(born), today));
 		}
 		if (!Objects.equals(joinedBefore, employee.getDateOfJoining())) {
 			LocalDate joined = employee.getDateOfJoining();
-			linkedInPosts.relocate(OccasionKind.WORK_ANNIVERSARY, id, today, date -> joined == null
-					|| date.getYear() < AnnualDates.firstAnniversaryYear(joined) ? null : AnnualDates.in(joined, date.getYear()));
+			linkedInPosts.relocate(OccasionKind.WORK_ANNIVERSARY, id, today,
+					joined == null || joinedBefore == null ? date -> null
+							: AnnualDates.move(joinedBefore, AnnualDates.firstAnniversaryYear(joinedBefore), joined,
+									AnnualDates.firstAnniversaryYear(joined), today));
 		}
 		if (!changes.isEmpty()) {
 			auditService.record(AuditAction.EMPLOYEE_UPDATED, actor.id(), ENTITY, id, changes.toDetails(), client);

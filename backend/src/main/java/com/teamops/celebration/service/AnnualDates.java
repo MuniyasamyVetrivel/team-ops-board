@@ -2,9 +2,11 @@ package com.teamops.celebration.service;
 
 import java.time.LocalDate;
 import java.time.Month;
+import java.time.MonthDay;
 import java.time.Year;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /**
  * Yearly occurrences of a date (birthdays, work anniversaries, yearly important days). A 29 February date falls on
@@ -43,6 +45,21 @@ public final class AnnualDates {
 		int year = Math.max(day.getYear(), firstYear);
 		LocalDate occurrence = in(date, year);
 		return occurrence.isBefore(day) ? in(date, year + 1) : occurrence;
+	}
+
+	/**
+	 * Where each upcoming occurrence goes when the yearly date changes: the next occurrence of the old date becomes the
+	 * next occurrence of the new one, and later ones follow year by year. So 31 December moved to 1 January lands in
+	 * the following year, not in the past. Null for a year before {@code afterFirstYear}, which has no occurrence.
+	 */
+	public static UnaryOperator<LocalDate> move(LocalDate before, int beforeFirstYear, LocalDate after,
+			int afterFirstYear, LocalDate today) {
+		int years = MonthDay.from(before).equals(MonthDay.from(after)) ? 0
+				: next(after, afterFirstYear, today).getYear() - next(before, beforeFirstYear, today).getYear();
+		return occurrence -> {
+			int year = occurrence.getYear() + years;
+			return year < afterFirstYear ? null : in(after, year);
+		};
 	}
 
 	/** Birthdays from the year after birth. */
