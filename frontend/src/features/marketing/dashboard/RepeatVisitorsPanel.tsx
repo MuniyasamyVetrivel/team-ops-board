@@ -8,7 +8,6 @@ import { Pagination } from '@/components/common/Pagination';
 import { Panel } from '@/components/common/Panel';
 import { SearchInput } from '@/components/common/SearchInput';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { parseLocalDate } from '@/features/tasks/task-meta';
@@ -37,7 +36,7 @@ export function RepeatVisitorsPanel({ ownerId }: { ownerId?: number }) {
     <Panel
       title="Repeat visitors"
       icon={Repeat}
-      description="People and companies that came more than once, across all months"
+      description="People and companies that came more than once, across all months. Click a name to see each date."
       action={
         <div className="w-full sm:w-64">
           <SearchInput
@@ -100,15 +99,19 @@ function VisitorRows({ visitor: v }: { visitor: RepeatVisitor }) {
     <Fragment>
       <TableRow>
         <TableCell className="max-w-64">
-          <div className="flex items-start gap-1">
-            <Button variant="ghost" size="icon" className="-ml-2 size-7 shrink-0" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the visits of ${v.displayName}`} onClick={() => setOpen(!open)}>
-              <Chevron aria-hidden />
-            </Button>
-            <div className="min-w-0">
-              <p className="truncate font-medium">{v.displayName}</p>
-              {about && <p className="truncate text-xs text-muted-foreground">{about}</p>}
-            </div>
-          </div>
+          <button
+            type="button"
+            className="group flex w-full items-start gap-1.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-expanded={open}
+            aria-label={`${open ? 'Hide' : 'Show'} the visits of ${v.displayName}`}
+            onClick={() => setOpen(!open)}
+          >
+            <Chevron className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0">
+              <span className="block truncate font-medium text-primary group-hover:underline">{v.displayName}</span>
+              {about && <span className="block truncate text-xs text-muted-foreground">{about}</span>}
+            </span>
+          </button>
         </TableCell>
         <TableCell className="max-w-56 text-sm">
           {v.email && <p className="truncate">{v.email}</p>}
