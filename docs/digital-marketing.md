@@ -266,7 +266,7 @@ Each asks first for the **lead type** of every row in the file.
 
 ### Repeat visitors
 
-The marketing dashboard's **Repeat visitors** panel (`GET /api/marketing/leads/repeat-visitors`) lists people and
+The Leads page's **Repeat visitors** panel (`GET /api/marketing/leads/repeat-visitors`) lists people and
 companies with more than one counted lead, whatever the month: contact details, how many times, which ways (source and
 email engagement) and each visit. People are matched by email, else LinkedIn profile, else name and company together;
 company-only leads by company name. Nothing is stored (`LeadQuery.repeatVisitors`).

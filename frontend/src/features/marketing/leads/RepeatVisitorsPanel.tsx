@@ -1,6 +1,5 @@
 import { ChevronDown, ChevronRight, Repeat } from 'lucide-react';
 import { Fragment, useState } from 'react';
-import { Link } from 'react-router';
 
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
@@ -14,9 +13,10 @@ import { parseLocalDate } from '@/features/tasks/task-meta';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 
-import { useRepeatVisitors, type RepeatVisitor, type VisitWay } from '../leads/api';
-import { EMAIL_ENGAGEMENT_LABELS } from '../leads/lead-meta';
-import { sourceLabel } from '../leads/lead-sources';
+import { useRepeatVisitors, type RepeatVisitor, type VisitWay } from './api';
+import { EMAIL_ENGAGEMENT_LABELS } from './lead-meta';
+import { sourceLabel } from './lead-sources';
+import { formatCount } from '../marketing-format';
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const day = (value: string) => dayFormat.format(parseLocalDate(value));
@@ -26,17 +26,19 @@ const wayLabel = ({ sourceType, engagement }: Pick<VisitWay, 'sourceType' | 'eng
   engagement ? `${sourceLabel(sourceType)} (${EMAIL_ENGAGEMENT_LABELS[engagement]})` : sourceLabel(sourceType);
 
 /** People and companies that came more than once, whatever the month: how often, which ways, and each visit. */
-export function RepeatVisitorsPanel({ ownerId }: { ownerId?: number }) {
+export function RepeatVisitorsPanel({ ownerId, onOpen }: { ownerId?: number; onOpen: (leadId: number) => void }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const debounced = useDebouncedValue(search.trim());
   const visitors = useRepeatVisitors({ search: debounced, ownerId, page, size: 10 });
+  // While searching, the total is only the matches, not everyone who came back.
+  const total = debounced || visitors.isPlaceholderData ? undefined : visitors.data?.totalElements;
 
   return (
     <Panel
       title="Repeat visitors"
       icon={Repeat}
-      description="People and companies that came more than once, across all months. Click a name to see each date."
+      description={total ? `${formatCount(total)} came more than once, across all months. Click a name to see each date.` : 'People and companies that came more than once, across all months'}
       action={
         <div className="w-full sm:w-64">
           <SearchInput
@@ -79,7 +81,7 @@ export function RepeatVisitorsPanel({ ownerId }: { ownerId?: number }) {
             </TableHeader>
             <TableBody className={cn(visitors.isPlaceholderData && 'opacity-60')}>
               {visitors.data.content.map((v) => (
-                <VisitorRows key={v.visits[0]?.leadId} visitor={v} />
+                <VisitorRows key={v.visits[0]?.leadId} visitor={v} onOpen={onOpen} />
               ))}
             </TableBody>
           </Table>
@@ -90,7 +92,7 @@ export function RepeatVisitorsPanel({ ownerId }: { ownerId?: number }) {
   );
 }
 
-function VisitorRows({ visitor: v }: { visitor: RepeatVisitor }) {
+function VisitorRows({ visitor: v, onOpen }: { visitor: RepeatVisitor; onOpen: (leadId: number) => void }) {
   const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
   const about = v.recordType === 'COMPANY' ? 'Company only' : [v.designation, v.company].filter(Boolean).join(' · ');
@@ -144,9 +146,9 @@ function VisitorRows({ visitor: v }: { visitor: RepeatVisitor }) {
                   </span>
                   <span>{wayLabel(visit)}</span>
                   {visit.campaignName && <span className="text-muted-foreground">{visit.campaignName}</span>}
-                  <Link to={`/digital-marketing/leads?lead=${visit.leadId}`} className="font-mono text-xs text-primary hover:underline">
+                  <button type="button" className="rounded-sm font-mono text-xs text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Open ${visit.code}`} onClick={() => onOpen(visit.leadId)}>
                     {visit.code}
-                  </Link>
+                  </button>
                   {visit.pagesVisited && <span className="w-full text-xs break-all whitespace-pre-line text-muted-foreground">{visit.pagesVisited}</span>}
                 </li>
               ))}

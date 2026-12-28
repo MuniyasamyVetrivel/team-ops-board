@@ -55,6 +55,7 @@ import { EMAIL_ENGAGEMENT_LABELS, LEAD_FOLLOW_UP_LABELS, LEAD_RECORD_TYPE_LABELS
 import { sourceLabel } from './lead-sources';
 import { LeadSummary } from './LeadSummary';
 import { LeadTrendPanel } from './LeadTrendPanel';
+import { RepeatVisitorsPanel } from './RepeatVisitorsPanel';
 
 const SORTS = [
   { value: 'date,desc', label: 'Newest first' },
@@ -72,7 +73,7 @@ type TypeTab = 'ALL' | LeadType;
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 /**
- * Leads (brief sections 43–44): the month against its targets by source, the trend, and the lead table. "All months"
+ * Leads (brief sections 43–44): the month against its targets by source, the repeat visitors, the trend, and the lead table. "All months"
  * shows the whole year instead.
  */
 export default function LeadsPage() {
@@ -132,10 +133,14 @@ export default function LeadsPage() {
       {filters ? (
         <>
           {annual ? (
-            <LeadAnnualOverview filters={filters} onPickMonth={(month) => setFilters({ ...filters, month }, false)} />
+            <>
+              <LeadAnnualOverview filters={filters} onPickMonth={(month) => setFilters({ ...filters, month }, false)} />
+              <RepeatVisitorsPanel ownerId={filters.ownerId ?? undefined} onOpen={setOpenId} />
+            </>
           ) : (
             <>
               <LeadSummary filters={filters} onPickSource={pickSource} />
+              <RepeatVisitorsPanel ownerId={filters.ownerId ?? undefined} onOpen={setOpenId} />
               <LeadTrendPanel filters={filters} />
             </>
           )}

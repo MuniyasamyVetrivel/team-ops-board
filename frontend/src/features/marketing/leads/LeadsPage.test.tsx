@@ -5,12 +5,13 @@ import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api/client';
+import type { PageResponse } from '@/lib/api/types';
 import { makeUser, webEmployee } from '@/test/fixtures';
 import { mockApi, renderPage } from '@/test/render';
 
 import type { MarketingContext } from '../api';
 import type { LeadSource, TargetItem, TypeRef } from '../targets/api';
-import type { AnnualLeads, BulkDeleteResult, Lead, LeadMonthCounts, LeadSummary, LinkOption } from './api';
+import type { AnnualLeads, BulkDeleteResult, Lead, LeadMonthCounts, LeadSummary, LinkOption, RepeatVisitor } from './api';
 import LeadsPage from './LeadsPage';
 
 const originalAdapter = api.defaults.adapter;
@@ -164,6 +165,36 @@ const page = <T,>(content: T[]) => ({ content, page: 0, size: 25, totalElements:
 const body = (config: InternalAxiosRequestConfig) => JSON.parse(String(config.data)) as Record<string, unknown>;
 
 type Handler = (config: InternalAxiosRequestConfig) => unknown;
+const repeatVisitors: PageResponse<RepeatVisitor> = {
+  content: [
+    {
+      recordType: 'INDIVIDUAL',
+      displayName: 'Anita Rao',
+      designation: 'Head of QA',
+      company: 'Acme Manufacturing',
+      email: 'anita.rao@acme.example',
+      phone: '555 0100',
+      country: 'Australia',
+      visitCount: 3,
+      firstDate: '2026-08-17',
+      lastDate: '2026-10-05',
+      ways: [
+        { sourceType: 'TRACKING_TOOL', engagement: null, visits: 2 },
+        { sourceType: 'EMAIL_CAMPAIGN', engagement: 'CLICKED', visits: 1 },
+      ],
+      visits: [
+        { leadId: 9, code: 'LEAD-000009', date: '2026-10-05', time: '10:14:00', sourceType: 'TRACKING_TOOL', engagement: null, campaignName: null, pagesVisited: 'https://site.example/pricing' },
+        { leadId: 7, code: 'LEAD-000007', date: '2026-09-17', time: null, sourceType: 'EMAIL_CAMPAIGN', engagement: 'CLICKED', campaignName: 'September outreach', pagesVisited: null },
+        { leadId: 4, code: 'LEAD-000004', date: '2026-08-17', time: null, sourceType: 'TRACKING_TOOL', engagement: null, campaignName: null, pagesVisited: null },
+      ],
+    },
+  ],
+  page: 0,
+  size: 10,
+  totalElements: 1,
+  totalPages: 1,
+};
+
 function routes(extra: Record<string, Handler> = {}): Record<string, Handler> {
   return {
     'GET /marketing/context': () => context,
@@ -172,6 +203,7 @@ function routes(extra: Record<string, Handler> = {}): Record<string, Handler> {
     'GET /marketing/leads/summary': () => withTargets,
     'GET /marketing/leads/trend': () => ({ months: trend }),
     'GET /marketing/leads': () => page([lead({}), oldLead]),
+    'GET /marketing/leads/repeat-visitors': () => ({ ...repeatVisitors, content: [], totalElements: 0, totalPages: 0 }),
     'GET /marketing/leads/1': () => lead({}),
     'GET /marketing/leads/2': () => oldLead,
     'GET /marketing/leads/link-options': (config) => ((config.params as { kind: string }).kind === 'EMAIL_CAMPAIGN' ? emailOptions : paidOptions),
@@ -183,6 +215,27 @@ describe('LeadsPage', () => {
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
     vi.restoreAllMocks();
+  });
+
+  it('lists repeat visitors with how often and which ways they came, and opens each visit', async () => {
+    const user = userEvent.setup();
+    mockApi(routes({ 'GET /marketing/leads/repeat-visitors': () => repeatVisitors, 'GET /marketing/leads/7': () => lead({ id: 7, code: 'LEAD-000007' }) }));
+    renderPage(<LeadsPage />, viewer);
+
+    const table = await screen.findByRole('table', { name: 'Repeat visitors' });
+    expect(screen.getByText(/^1 came more than once/)).toBeInTheDocument();
+    const row = within(table).getByText('Anita Rao').closest('tr')!;
+    expect(row).toHaveTextContent('anita.rao@acme.example');
+    expect(within(row).getByRole('cell', { name: '3' })).toBeInTheDocument();
+    expect(row).toHaveTextContent(/× 2/);
+    expect(row).toHaveTextContent('Email campaign (Opened and clicked) × 1');
+
+    await user.click(within(row).getByRole('button', { name: 'Show the visits of Anita Rao' }));
+    const visits = within(screen.getByRole('list', { name: 'Visits of Anita Rao' })).getAllByRole('listitem');
+    expect(visits).toHaveLength(3);
+    expect(visits[1]).toHaveTextContent('September outreach');
+    await user.click(within(visits[1]!).getByRole('button', { name: 'Open LEAD-000007' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('LEAD-000007');
   });
 
   it('deletes the ticked leads together, with an Undo', async () => {
