@@ -19,6 +19,7 @@ import com.teamops.marketing.lead.entity.LeadRecordType;
 import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
 import com.teamops.marketing.lead.entity.LeadType;
+import com.teamops.marketing.lead.service.ReportDates.DateOrder;
 
 import lombok.RequiredArgsConstructor;
 
@@ -99,7 +100,8 @@ public class Rb2bLeadImporter implements CsvImporter<LeadImportRow> {
 		return List.of(EmailCampaignLeadImporter.leadTypeOption(),
 				new ImportOption(LEAD_DATE, "Date for rows without a date", Kind.DATE, false,
 						"Used for rows with an empty Date and Time, such as the personal-level sheet.",
-						calendar.today().toString(), List.of()));
+						calendar.today().toString(), List.of()),
+				LeadImports.dateOrderOption(DateOrder.MONTH_FIRST));
 	}
 
 	@Override
@@ -112,6 +114,7 @@ public class Rb2bLeadImporter implements CsvImporter<LeadImportRow> {
 		LeadType leadType = options.get(EmailCampaignLeadImporter.LEAD_TYPE) == null ? LeadType.PROSPECTIVE
 				: LeadType.valueOf(options.get(EmailCampaignLeadImporter.LEAD_TYPE));
 		LocalDate fallbackDate = options.get(LEAD_DATE) == null ? null : LocalDate.parse(options.get(LEAD_DATE));
+		DateOrder dateOrder = LeadImports.dateOrder(options, DateOrder.MONTH_FIRST);
 
 		return new ImportSession<>() {
 
@@ -174,7 +177,7 @@ public class Rb2bLeadImporter implements CsvImporter<LeadImportRow> {
 					return new ReportDates.Received(fallbackDate, null);
 				}
 				try {
-					return ReportDates.parse(value, calendar.zone());
+					return ReportDates.parse(value, calendar.zone(), dateOrder);
 				}
 				catch (IllegalArgumentException ex) {
 					row.error("date_and_time", ex.getMessage());

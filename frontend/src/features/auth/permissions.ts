@@ -62,6 +62,8 @@ export const PERMISSION_CODES = [
   'VENDOR_VIEW',
   'VENDOR_EDIT',
   'FINANCE_EDIT',
+  'POC_VIEW',
+  'POC_EDIT',
 ] as const;
 
 export type PermissionCode = (typeof PERMISSION_CODES)[number];

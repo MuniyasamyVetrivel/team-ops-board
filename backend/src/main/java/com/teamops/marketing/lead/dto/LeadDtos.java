@@ -40,11 +40,8 @@ public final class LeadDtos {
 
 	/**
 	 * A lead. {@code source} is the channel its {@code sourceType} counts towards; {@code displayName} is the contact's
-	 * name, or the company for a company-only lead. {@code countLocked}: its month is closed for the viewer, so the
-	 * fields that count towards targets (date and source) are fixed and it cannot be deleted; everything else stays
-	 * editable. {@code deleteLocked}: the viewer may not delete it, because it counts in a closed month and was not
-	 * uploaded (uploaded leads can be deleted in any month). {@code receivedTime} is in the business time zone. Only a prospective lead that is not spam counts
-	 * towards targets ({@code counted}).
+	 * name, or the company for a company-only lead. {@code receivedTime} is in the business time zone. Only a prospective
+	 * lead that is not spam counts towards targets ({@code counted}).
 	 */
 	public record LeadItem(Long id, String code, LeadType leadType, LeadRecordType recordType, String name,
 			String displayName, String designation, String company, String email, String phone, String linkedinUrl,
@@ -53,7 +50,7 @@ public final class LeadDtos {
 			SourceFields sourceFields, EmailEngagement emailEngagement, boolean counted, LeadLink link, DepartmentSummary department, LocalDate leadDate,
 			LocalTime receivedTime, LeadStatus status, LeadFollowUpStatus followUpStatus, Instant lastContactedAt,
 			UserSummary owner, String notes, String salesUpdate, LeadOrigin provider, String externalId,
-			UserSummary createdBy, boolean countLocked, boolean deleteLocked, Integer version, Instant createdAt,
+			UserSummary createdBy, Integer version, Instant createdAt,
 			Instant updatedAt) {
 
 	}
@@ -188,6 +185,27 @@ public final class LeadDtos {
 
 	/** One month: all leads and leads per source (every source present, zeros included). */
 	public record MonthCounts(Period period, long total, Map<LeadSource, Long> bySource) {
+
+	}
+
+	/**
+	 * A person or company that came more than once. {@code ways} are how they came with the visits of each, most first;
+	 * {@code visits} every visit, newest first.
+	 */
+	public record RepeatVisitor(LeadRecordType recordType, String displayName, String designation, String company,
+			String email, String phone, String country, long visitCount, LocalDate firstDate, LocalDate lastDate,
+			List<VisitWay> ways, List<Visit> visits) {
+
+	}
+
+	/** One way of coming: the source, and for email campaigns what the contact did. */
+	public record VisitWay(LeadSourceType sourceType, EmailEngagement engagement, long visits) {
+
+	}
+
+	/** One visit; {@code leadId} opens its lead. */
+	public record Visit(Long leadId, String code, LocalDate date, LocalTime time, LeadSourceType sourceType,
+			EmailEngagement engagement, String campaignName, String pagesVisited) {
 
 	}
 

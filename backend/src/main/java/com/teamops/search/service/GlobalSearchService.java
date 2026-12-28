@@ -222,7 +222,7 @@ public class GlobalSearchService {
 							k.page() == null ? null : k.page().title(), k.status().name(), null));
 			case CAMPAIGNS -> campaigns(q, newest);
 			case LEADS -> result(group,
-					leadService.search(LeadService.LeadFilter.search(q), newest, viewer),
+					leadService.search(LeadService.LeadFilter.search(q), newest),
 					l -> new Hit(ResultType.LEAD, l.id(), l.code(), l.displayName(),
 							join(l.recordType() == LeadRecordType.COMPANY ? null : l.company(),
 									label(l.sourceType().name())),

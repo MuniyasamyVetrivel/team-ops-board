@@ -2,6 +2,7 @@ package com.teamops.marketing.lead.service;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -12,25 +13,37 @@ import org.springframework.stereotype.Component;
 
 import com.teamops.common.audit.AuditAction;
 import com.teamops.common.audit.AuditService;
+import com.teamops.common.csv.CsvImporter.ImportOptions;
+import com.teamops.common.csv.ImportDtos.ImportOption;
+import com.teamops.common.csv.ImportDtos.ImportOption.Choice;
+import com.teamops.common.csv.ImportDtos.ImportOption.Kind;
 import com.teamops.common.csv.RowReader;
 import com.teamops.common.exception.ApiException;
 import com.teamops.common.security.AuthenticatedUser;
 import com.teamops.department.repository.DepartmentRepository;
+import com.teamops.marketing.lead.dto.LeadDtos.SourceFields;
+import com.teamops.marketing.lead.entity.EmailEngagement;
 import com.teamops.marketing.lead.entity.LeadRecordType;
+import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.MarketingLead;
 import com.teamops.marketing.lead.repository.MarketingLeadRepository;
+import com.teamops.marketing.lead.service.ReportDates.DateOrder;
 import com.teamops.user.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
 
 /**
- * What the lead imports share: the checks a row must pass (the same rules as a lead entered by hand, and no lead
- * already recorded), the identity that spots a repeated row, and saving. Each importer reads its own columns into a
+ * What the lead imports share: the checks a row must pass (the same rules as a lead entered by hand, and no visit
+ * already recorded), the identity that spots a repeated row, and saving. The same person or company may come any number
+ * of times and each visit counts; only an exact copy of a recorded visit is refused, so uploading a file twice adds
+ * nothing. Each importer reads its own columns into a
  * {@link LeadImportRow} and names the columns to report problems on.
  */
 @Component
 @RequiredArgsConstructor
 public class LeadImports {
+
+	static final String DATE_ORDER = "dateOrder";
 
 	/** Values reports put in empty cells. */
 	private static final Set<String> EMPTY = Set.of("na", "n/a", "n.a.", "-", "--", "none", "null", "nil");
@@ -55,8 +68,8 @@ public class LeadImports {
 
 	/**
 	 * The checks every imported lead passes: a name for an individual or a company for a company-only lead, not dated
-	 * in the future, and no lead with the same external id, the same email on
-	 * the same date (individuals) or the same company on the same date (company-only leads).
+	 * in the future, and neither the same external id nor the same visit ({@link Visit}) already recorded for this person
+	 * or company.
 	 */
 	public void check(RowReader row, LeadImportRow lead, Columns columns, AuthenticatedUser actor) {
 		try {
@@ -66,8 +79,7 @@ public class LeadImports {
 			row.error(lead.recordType() == LeadRecordType.COMPANY ? columns.company() : columns.name(), ex.getMessage());
 		}
 		try {
-			// Bulk uploads backfill history, so any past month takes new leads; only hand edits are month-locked.
-			leadService.requireCountable(lead.leadDate(), false, actor);
+			leadService.requireNotFuture(lead.leadDate());
 			leadService.requireReceivedNotFuture(lead.leadDate(), lead.receivedTime());
 		}
 		catch (ApiException ex) {
@@ -79,26 +91,79 @@ public class LeadImports {
 		if (lead.externalId() != null && leadRepository.existsByProviderAndExternalId(lead.origin(), lead.externalId())) {
 			row.error(null, "This lead was already imported");
 		}
-		else if (lead.recordType() == LeadRecordType.INDIVIDUAL && lead.email() != null
-				&& leadRepository.existsByEmailIgnoreCaseAndLeadDate(lead.email(), lead.leadDate())) {
-			row.error(columns.email(), "A lead with this email is already recorded on " + lead.leadDate());
-		}
-		else if (lead.recordType() == LeadRecordType.COMPANY && leadRepository
-			.existsByRecordTypeAndCompanyIgnoreCaseAndLeadDate(LeadRecordType.COMPANY, lead.company(), lead.leadDate())) {
-			row.error(columns.company(), "This company is already recorded as a lead on " + lead.leadDate());
+		else if (recorded(lead)) {
+			row.error(lead.recordType() == LeadRecordType.COMPANY ? columns.company() : columns.email(),
+					"This exact visit is already recorded on " + lead.leadDate());
 		}
 	}
 
-	/** A row's identity within one file: its external id, else its email, company or name on its date. */
+	/** What tells two visits of one person or company on one day apart: when, which way, and what they did. */
+	private record Visit(LeadSourceType source, LocalTime time, EmailEngagement engagement, SourceFields details) {
+
+		static Visit of(MarketingLead lead) {
+			return new Visit(lead.getSourceType(), lead.getReceivedTime(), lead.getEmailEngagement(),
+					LeadService.sourceFieldsOf(lead));
+		}
+
+		/** As the row will be saved: only the details its source keeps. */
+		static Visit of(LeadImportRow row) {
+			MarketingLead lead = new MarketingLead();
+			lead.setSourceType(row.source());
+			lead.setReceivedTime(row.receivedTime());
+			LeadService.applyEngagement(lead, row.engagement());
+			LeadService.applySourceFields(lead, row.sourceFields());
+			return of(lead);
+		}
+
+	}
+
+	private boolean recorded(LeadImportRow row) {
+		List<MarketingLead> sameDay;
+		if (row.recordType() == LeadRecordType.COMPANY) {
+			sameDay = leadRepository.findByRecordTypeAndCompanyIgnoreCaseAndLeadDate(LeadRecordType.COMPANY, row.company(),
+					row.leadDate());
+		}
+		else if (row.email() != null) {
+			sameDay = leadRepository.findByEmailIgnoreCaseAndLeadDate(row.email(), row.leadDate());
+		}
+		else {
+			sameDay = leadRepository.findByEmailIsNullAndNameIgnoreCaseAndLeadDate(row.name(), row.leadDate())
+				.stream()
+				.filter(l -> lower(l.getCompany()).equals(lower(row.company())))
+				.toList();
+		}
+		Visit visit = Visit.of(row);
+		return sameDay.stream().map(Visit::of).anyMatch(visit::equals);
+	}
+
+	/** A row's identity within one file: its external id, else the person or company with the visit. */
 	public static String key(LeadImportRow lead) {
 		if (lead.externalId() != null) {
 			return "id:" + lead.externalId();
 		}
-		if (lead.recordType() == LeadRecordType.COMPANY) {
-			return "company:" + lead.company().toLowerCase(Locale.ROOT) + "|" + lead.leadDate();
-		}
-		return lead.email() != null ? "email:" + lead.email().toLowerCase(Locale.ROOT) + "|" + lead.leadDate()
-				: "name:" + lead.name().toLowerCase(Locale.ROOT) + "|" + lead.leadDate();
+		String who = lead.recordType() == LeadRecordType.COMPANY ? "company:" + lower(lead.company())
+				: lead.email() != null ? "email:" + lower(lead.email())
+						: "name:" + lower(lead.name()) + "|" + lower(lead.company());
+		return who + "|" + lead.leadDate() + "|" + Visit.of(lead);
+	}
+
+	private static String lower(String value) {
+		return value == null ? "" : value.strip().toLowerCase(Locale.ROOT);
+	}
+
+	/** The upload's choice of how dates such as 05/11/2026 are written. */
+	static ImportOption dateOrderOption(DateOrder defaultOrder) {
+		return new ImportOption(DATE_ORDER, "Day and month order", Kind.CHOICE, true,
+				"How the file writes dates such as 05/11/2026. Dates like 2026-11-05 or 5-Nov-2026 are read either way.",
+				defaultOrder.name(),
+				List.of(new Choice(DateOrder.DETECT.name(), "Work it out (asks if unclear)"),
+						new Choice(DateOrder.DAY_FIRST.name(), "Day first (05/11 is 5 November)"),
+						new Choice(DateOrder.MONTH_FIRST.name(), "Month first (05/11 is May 11)")));
+	}
+
+	static DateOrder dateOrder(ImportOptions options, DateOrder defaultOrder) {
+		String chosen = options.get(DATE_ORDER);
+		return chosen == null ? defaultOrder : DateOrder.valueOf(chosen);
 	}
 
 	/** Saves the checked rows (inside the import's transaction), each with its code and audit entry. */

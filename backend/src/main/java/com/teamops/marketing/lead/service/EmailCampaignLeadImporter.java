@@ -27,6 +27,7 @@ import com.teamops.marketing.lead.entity.LeadRecordType;
 import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
 import com.teamops.marketing.lead.entity.LeadType;
+import com.teamops.marketing.lead.service.ReportDates.DateOrder;
 
 import lombok.RequiredArgsConstructor;
 
@@ -67,7 +68,7 @@ public class EmailCampaignLeadImporter implements CsvImporter<LeadImportRow> {
 				.alias("Engagement", "Action"),
 			CsvColumn.optional("lead_clicked_source_url", "The pages the contact clicked through to, one per line",
 					"https://tritusa.com.au/contact-us/").alias("Clicked URL", "Clicked URLs"),
-			CsvColumn.optional("engagement_date", "Date of the engagement (YYYY-MM-DD or an Excel date)", "2026-09-17")
+			CsvColumn.optional("engagement_date", "Date of the engagement, e.g. 2026-09-17, 17/09/2026 or 17-Sep-2026", "2026-09-17")
 				.alias("Date", "Engagement Date and Time"),
 			CsvColumn.optional("phone", "Contact number", "+61 400 000 000").alias("Phone Number", "Contact Number"),
 			CsvColumn.optional("location", "Country", "Australia").alias("Country"));
@@ -122,7 +123,8 @@ public class EmailCampaignLeadImporter implements CsvImporter<LeadImportRow> {
 						"Optional: a sent campaign in Email Campaigns, so its lead count includes these leads.", null,
 						campaigns),
 				new ImportOption(LEAD_DATE, "Date for rows without an engagement date", Kind.DATE, false,
-						"Used only when a row's engagement date is empty.", null, List.of()));
+						"Used only when a row's engagement date is empty.", null, List.of()),
+				LeadImports.dateOrderOption(DateOrder.DETECT));
 	}
 
 	static ImportOption leadTypeOption() {
@@ -152,6 +154,7 @@ public class EmailCampaignLeadImporter implements CsvImporter<LeadImportRow> {
 		}
 		String campaign = campaignName;
 		LocalDate fallbackDate = options.get(LEAD_DATE) == null ? null : LocalDate.parse(options.get(LEAD_DATE));
+		DateOrder dateOrder = LeadImports.dateOrder(options, DateOrder.DETECT);
 
 		return new ImportSession<>() {
 
@@ -212,7 +215,7 @@ public class EmailCampaignLeadImporter implements CsvImporter<LeadImportRow> {
 					return new ReportDates.Received(fallbackDate, null);
 				}
 				try {
-					return ReportDates.parse(value, calendar.zone());
+					return ReportDates.parse(value, calendar.zone(), dateOrder);
 				}
 				catch (IllegalArgumentException ex) {
 					row.error("engagement_date", ex.getMessage());

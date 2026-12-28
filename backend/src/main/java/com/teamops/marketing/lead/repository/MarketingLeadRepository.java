@@ -2,6 +2,7 @@ package com.teamops.marketing.lead.repository;
 
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -37,9 +38,11 @@ public interface MarketingLeadRepository extends JpaRepository<MarketingLead, Lo
 
 	boolean existsByProviderAndExternalId(LeadOrigin provider, String externalId);
 
-	boolean existsByEmailIgnoreCaseAndLeadDate(String email, LocalDate leadDate);
+	List<MarketingLead> findByEmailIgnoreCaseAndLeadDate(String email, LocalDate leadDate);
 
-	boolean existsByRecordTypeAndCompanyIgnoreCaseAndLeadDate(LeadRecordType recordType, String company,
+	List<MarketingLead> findByEmailIsNullAndNameIgnoreCaseAndLeadDate(String name, LocalDate leadDate);
+
+	List<MarketingLead> findByRecordTypeAndCompanyIgnoreCaseAndLeadDate(LeadRecordType recordType, String company,
 			LocalDate leadDate);
 
 	/** The earliest lead date naming this email campaign; null when none. */

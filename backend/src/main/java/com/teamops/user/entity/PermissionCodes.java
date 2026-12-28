@@ -49,6 +49,12 @@ public final class PermissionCodes {
 	/** Change Finance Tracker records: tools and licences, exchange rates (with FINANCE_VIEW; Super Admin only by default). */
 	public static final String FINANCE_EDIT = "FINANCE_EDIT";
 
+	/** The POC Directory: contacts at service providers (Super Admin only until granted from the page). */
+	public static final String POC_VIEW = "POC_VIEW";
+
+	/** Change the POC Directory (with POC_VIEW). */
+	public static final String POC_EDIT = "POC_EDIT";
+
 	private PermissionCodes() {
 	}
 

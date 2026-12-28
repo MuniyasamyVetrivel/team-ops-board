@@ -52,7 +52,7 @@ import com.teamops.user.service.UserService;
 
 /**
  * Phase 16 end-to-end against MySQL: leads with their link rules (source, one link, live, not before the campaign),
- * the month lock (and the Super Admin exception), versioned and audited changes, the summary by source and status,
+ * any past month, versioned and audited changes, the summary by source and status,
  * the Website and per-source lead targets computing their actuals, campaign deletion guards, CSV import (with
  * duplicate protection) and export. Leads are owned by a throwaway user and target actuals are compared before and
  * after, so seeded data never changes the checks. Run with: mvnw verify -Pit.
@@ -149,8 +149,6 @@ class LeadFlowIT {
 		create(lead("Tomorrow", "ORGANIC", today.plusDays(1), null)).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("FUTURE_LEAD_DATE"));
 		LocalDate closed = current.plusMonths(-3).firstDay().plusDays(9);
-		create(lead("Old lead", "ORGANIC", closed, null)).andExpect(status().isConflict())
-			.andExpect(jsonPath("$.code").value("MONTH_LOCKED"));
 		create(lead("Wrong link", "EMAIL", today, "\"paidCampaignId\":" + paidCampaignId)).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("LINK_NOT_ALLOWED"))
 			.andExpect(jsonPath("$.message")
@@ -168,8 +166,7 @@ class LeadFlowIT {
 			.andExpect(jsonPath("$.code").value(Matchers.startsWith("LEAD-")))
 			.andExpect(jsonPath("$.link.kind").value("EMAIL_CAMPAIGN"))
 			.andExpect(jsonPath("$.link.id").value(emailCampaignId))
-			.andExpect(jsonPath("$.status").value("NEW"))
-			.andExpect(jsonPath("$.countLocked").value(false)), "$.id");
+			.andExpect(jsonPath("$.status").value("NEW")), "$.id");
 		Long linkedinLead = id(create(lead("Vikram Iyer", "LINKEDIN", today, "\"paidCampaignId\":" + paidCampaignId))
 			.andExpect(status().isCreated()), "$.id");
 		create(lead("Meera Menon", "BLOG", today, "\"contentItemId\":" + contentId)).andExpect(status().isCreated())
@@ -272,16 +269,15 @@ class LeadFlowIT {
 		as(editorToken, delete("/api/marketing/leads/" + organicLead)).andExpect(status().isNoContent());
 		assertThat(actual("WEBSITE_LEADS", current)).isEqualByComparingTo(websiteBefore.add(BigDecimal.valueOf(3)));
 
-		// A closed month: only a Super Admin adds or removes leads there; anyone may still update its status.
-		Long late = id(as(adminToken, post("/api/marketing/leads").contentType(MediaType.APPLICATION_JSON)
-			.content(lead("Late entry", "ORGANIC", closed, null))).andExpect(status().isCreated())
-			.andExpect(jsonPath("$.countLocked").value(false)), "$.id");
-		as(editorToken, get("/api/marketing/leads/" + late)).andExpect(jsonPath("$.countLocked").value(true));
-		as(editorToken, delete("/api/marketing/leads/" + late)).andExpect(status().isConflict())
-			.andExpect(jsonPath("$.code").value("MONTH_LOCKED"));
+		// Leads are not month-locked: any editor adds, moves, marks and deletes them in any past month.
+		Long late = id(create(lead("Late entry", "ORGANIC", closed, null)).andExpect(status().isCreated()), "$.id");
+		LocalDate older = closed.minusYears(2);
+		as(editorToken, put("/api/marketing/leads/" + late).contentType(MediaType.APPLICATION_JSON)
+			.content(lead("Late entry", "ORGANIC", older, null).replace("{", "{\"version\":0,"))).andExpect(status().isOk())
+			.andExpect(jsonPath("$.leadDate").value(older.toString()));
 		as(editorToken, put("/api/marketing/leads/" + late + "/status").contentType(MediaType.APPLICATION_JSON)
-			.content("{\"version\":0,\"status\":\"QUALIFIED\"}")).andExpect(status().isOk());
-		as(adminToken, delete("/api/marketing/leads/" + late)).andExpect(status().isNoContent());
+			.content("{\"version\":1,\"status\":\"SPAM\"}")).andExpect(status().isOk());
+		as(editorToken, delete("/api/marketing/leads/" + late)).andExpect(status().isNoContent());
 	}
 
 	@Test
@@ -365,7 +361,7 @@ class LeadFlowIT {
 				""".formatted(today, nonce, campaign, owner, today.plusDays(1),
 				MarketingPeriod.of(today).plusMonths(-3).firstDay().plusDays(9)))))
 			.andExpect(status().isOk())
-			// A closed month refuses a hand-entered lead (see the first test), but an upload may backfill it.
+			// Any past month takes leads.
 			.andExpect(jsonPath("$.validCount").value(2))
 			.andExpect(jsonPath("$.invalidCount").value(3))
 			.andExpect(jsonPath("$.invalidRows[0].errors[0].column").value("lead_date"))
@@ -384,13 +380,13 @@ class LeadFlowIT {
 			.containsEntry("email_campaign_id", emailCampaignId)
 			.containsEntry("status", "NEW");
 
-		// Already imported (by external id), and the same email on the same date without one.
+		// Already imported (by external id); the same person another way on the same date is another visit.
 		as(editorToken, multipart("/api/marketing/imports/marketing-leads/preview").file(csv(header + """
 				Anita Rao,EMAIL,%1$s,Acme,anita@%2$s.example,%3$s,%4$s,%2$s-1
 				Anita Rao,ORGANIC,%1$s,Acme,anita@%2$s.example,,%4$s,
-				""".formatted(today, nonce, campaign, owner)))).andExpect(jsonPath("$.validCount").value(0))
-			.andExpect(jsonPath("$.invalidRows[0].errors[0].message").value("This lead was already imported"))
-			.andExpect(jsonPath("$.invalidRows[1].errors[0].column").value("email"));
+				""".formatted(today, nonce, campaign, owner)))).andExpect(jsonPath("$.validCount").value(1))
+			.andExpect(jsonPath("$.invalidCount").value(1))
+			.andExpect(jsonPath("$.invalidRows[0].errors[0].message").value("This lead was already imported"));
 
 		String csv = as(viewerToken, get("/api/marketing/leads/export").param("ownerId", editorId.toString()))
 			.andExpect(status().isOk())
@@ -414,8 +410,8 @@ class LeadFlowIT {
 			.andReturn().getResponse().getContentAsString();
 		as(editorToken, multipart("/api/marketing/imports/marketing-leads/commit").file(file)
 			.param("checksum", (String) JsonPath.read(preview, "$.checksum"))).andExpect(jsonPath("$.imported").value(2));
-		// Entered by hand in the closed month (only a Super Admin can): it stays where it counts.
-		Long byHand = id(as(adminToken, post("/api/marketing/leads").contentType(MediaType.APPLICATION_JSON)
+		// Entered by hand in the same old month: deleted like the rest.
+		Long byHand = id(as(editorToken, post("/api/marketing/leads").contentType(MediaType.APPLICATION_JSON)
 			.content(lead("Hand Entry", "ORGANIC", closed, null).replace("Acme Manufacturing", nonce + " Ltd")))
 			.andExpect(status().isCreated()), "$.id");
 
@@ -426,37 +422,89 @@ class LeadFlowIT {
 			.andReturn().getResponse().getContentAsString();
 		List<Integer> all = JsonPath.read(ids, "$.ids");
 		as(editorToken, get("/api/marketing/leads").param("search", nonce).param("sort", "name,asc"))
-			.andExpect(jsonPath("$.content[0].name").value("Hand Entry"))
-			.andExpect(jsonPath("$.content[0].deleteLocked").value(true))
-			.andExpect(jsonPath("$.content[1].deleteLocked").value(false));
+			.andExpect(jsonPath("$.content[0].name").value("Hand Entry"));
 
-		String body = "{\"ids\":" + all + "}";
+		String body = "{\"ids\":" + all.toString().replace("]", ",999999999]") + "}";
 		as(viewerToken, post("/api/marketing/leads/bulk-delete").contentType(MediaType.APPLICATION_JSON).content(body))
 			.andExpect(status().isForbidden());
 		as(editorToken, post("/api/marketing/leads/bulk-delete").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"ids\":[]}")).andExpect(status().isBadRequest());
 		String result = as(editorToken, post("/api/marketing/leads/bulk-delete").contentType(MediaType.APPLICATION_JSON)
 			.content(body)).andExpect(status().isOk())
-			.andExpect(jsonPath("$.deletedIds.length()").value(2))
+			.andExpect(jsonPath("$.deletedIds.length()").value(3))
+			.andExpect(jsonPath("$.deletedIds").value(Matchers.hasItem(byHand.intValue())))
 			.andExpect(jsonPath("$.skipped.length()").value(1))
-			.andExpect(jsonPath("$.skipped[0].id").value(byHand.intValue()))
-			.andExpect(jsonPath("$.skipped[0].reason").value(Matchers.containsString("Only a Super Admin")))
+			.andExpect(jsonPath("$.skipped[0].id").value(999999999))
 			.andReturn().getResponse().getContentAsString();
 		as(editorToken, get("/api/marketing/leads").param("search", nonce))
-			.andExpect(jsonPath("$.totalElements").value(1));
+			.andExpect(jsonPath("$.totalElements").value(0));
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE actor_id = ? AND action = 'LEAD_DELETED'",
-				Integer.class, editorId)).isEqualTo(2);
+				Integer.class, editorId)).isEqualTo(3);
 
 		// Each comes back with Undo, like a single delete.
 		Integer first = JsonPath.read(result, "$.deletedIds[0]");
 		as(editorToken, post("/api/recycle-bin/undo").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"entityType\":\"MARKETING_LEAD\",\"entityId\":" + first + "}")).andExpect(status().isOk());
 		as(editorToken, get("/api/marketing/leads").param("search", nonce))
-			.andExpect(jsonPath("$.totalElements").value(2));
+			.andExpect(jsonPath("$.totalElements").value(1));
+	}
 
-		// A Super Admin may delete the hand-entered one too.
-		as(adminToken, post("/api/marketing/leads/bulk-delete").contentType(MediaType.APPLICATION_JSON)
-			.content("{\"ids\":[" + byHand + "]}")).andExpect(jsonPath("$.deletedIds[0]").value(byHand.intValue()));
+	@Test
+	void everyVisitOfTheSamePersonCountsAndRepeatVisitorsAreListed() throws Exception {
+		MarketingPeriod current = MarketingPeriod.of(today);
+		LocalDate first = current.plusMonths(-2).firstDay().plusDays(16);
+		LocalDate second = current.plusMonths(-1).firstDay().plusDays(16);
+		String domain = nonce.toLowerCase() + ".example";
+		DateTimeFormatter dayFirst = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+		String header = "First Name,Last Name,Company Name,Lead Email,Audience Action,Engagement Date\n";
+		// The CSV as Excel saves it with Indian or Australian settings. Row 5 copies row 2; row 6 is the same day, clicked.
+		MockMultipartFile report = csv(header + """
+				Anita,Rao,%1$s Acme,anita@%2$s,Opened,%3$s
+				Anita,Rao,%1$s Acme,ANITA@%2$s,Opened,%4$s
+				Ben,Lee,%1$s Globex,ben@%2$s,Opened,%3$s
+				Anita,Rao,%1$s Acme,anita@%2$s,Opened,%3$s
+				Anita,Rao,%1$s Acme,anita@%2$s,Opened/Clicked,%4$s
+				""".formatted(nonce, domain, dayFirst.format(first), dayFirst.format(second)));
+		String preview = as(editorToken, multipart("/api/marketing/imports/email-campaign-leads/preview").file(report)
+			.param("option.campaignName", nonce)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.validCount").value(4))
+			.andExpect(jsonPath("$.invalidCount").value(1))
+			.andExpect(jsonPath("$.invalidRows[0].errors[0].message").value("Duplicate of row 2"))
+			.andReturn().getResponse().getContentAsString();
+		as(editorToken, multipart("/api/marketing/imports/email-campaign-leads/commit").file(report)
+			.param("checksum", (String) JsonPath.read(preview, "$.checksum"))
+			.param("skipInvalid", "true")
+			.param("option.campaignName", nonce)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.imported").value(4));
+		// The same file again is not four more visits.
+		as(editorToken, multipart("/api/marketing/imports/email-campaign-leads/preview").file(report)
+			.param("option.campaignName", nonce)).andExpect(jsonPath("$.validCount").value(0));
+		// Then a website visit, entered by hand; and a job enquiry and spam, which count nowhere.
+		String visit = """
+				{"leadType":"%s","recordType":"INDIVIDUAL","name":"Anita Rao","email":"anita@%s","phone":"555 0100",
+				 "sourceType":"WEBSITE_VISITOR","leadDate":"%s","status":"%s"}
+				""";
+		create(visit.formatted("PROSPECTIVE", domain, today, "NEW")).andExpect(status().isCreated());
+		create(visit.formatted("JOB_ENQUIRY", domain, today, "NEW")).andExpect(status().isCreated());
+		create(visit.formatted("PROSPECTIVE", domain, today, "SPAM")).andExpect(status().isCreated());
+
+		as(viewerToken, get("/api/marketing/leads/repeat-visitors").param("search", domain)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.totalElements").value(1))
+			.andExpect(jsonPath("$.content[0].displayName").value("Anita Rao"))
+			.andExpect(jsonPath("$.content[0].company").value(nonce + " Acme"))
+			.andExpect(jsonPath("$.content[0].phone").value("555 0100"))
+			.andExpect(jsonPath("$.content[0].visitCount").value(4))
+			.andExpect(jsonPath("$.content[0].firstDate").value(first.toString()))
+			.andExpect(jsonPath("$.content[0].lastDate").value(today.toString()))
+			.andExpect(jsonPath("$.content[0].ways[0].sourceType").value("EMAIL_CAMPAIGN"))
+			.andExpect(jsonPath("$.content[0].ways[0].engagement").value("OPENED"))
+			.andExpect(jsonPath("$.content[0].ways[0].visits").value(2))
+			.andExpect(jsonPath("$.content[0].ways.length()").value(3))
+			.andExpect(jsonPath("$.content[0].visits[0].sourceType").value("WEBSITE_VISITOR"))
+			.andExpect(jsonPath("$.content[0].visits[3].date").value(first.toString()));
+		as(viewerToken, get("/api/marketing/leads/repeat-visitors").param("ownerId", editorId.toString()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.totalElements").value(0));
 	}
 
 	@Test
@@ -466,11 +514,10 @@ class LeadFlowIT {
 		long totalBefore = summaryTotal();
 		LocalDate closed = current.plusMonths(-3).firstDay().plusDays(4);
 
-		// Not a lead, so a closed month is no obstacle (for a prospective lead it is: see the first test).
+		// An enquiry of an earlier month.
 		Long job = id(create(typed("JOB_ENQUIRY", "Job Seeker", closed)).andExpect(status().isCreated())
 			.andExpect(jsonPath("$.leadType").value("JOB_ENQUIRY"))
-			.andExpect(jsonPath("$.counted").value(false))
-			.andExpect(jsonPath("$.countLocked").value(false)), "$.id");
+			.andExpect(jsonPath("$.counted").value(false)), "$.id");
 		create(typed("JOB_ENQUIRY", "Too Early", today.plusDays(1))).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("FUTURE_LEAD_DATE"));
 		Long promo = id(create(typed("PROMOTIONAL_ENQUIRY", "Agency Pitch", today)).andExpect(status().isCreated()),

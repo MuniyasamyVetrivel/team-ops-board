@@ -106,7 +106,7 @@ function UserDrawerBody({ user }: { user: UserDetail }) {
 }
 
 function ProfileForm({ user }: { user: UserDetail }) {
-  const { user: viewer } = useAuth();
+  const { user: viewer, updateUser: updateSignedInUser } = useAuth();
   const employeeIdEditable = canEditEmployeeId(viewer);
   const updateUser = useUpdateUser(user.id);
   const [banner, setBanner] = useState<string | null>(null);
@@ -132,7 +132,11 @@ function ProfileForm({ user }: { user: UserDetail }) {
   const onSubmit = handleSubmit(async (values) => {
     setBanner(null);
     try {
-      await updateUser.mutateAsync(toProfilePayload(values, { includeEmployeeId: employeeIdEditable }));
+      const saved = await updateUser.mutateAsync(toProfilePayload(values, { includeEmployeeId: employeeIdEditable }));
+      if (viewer?.id === saved.id) {
+        const { email, firstName, lastName, fullName, jobTitle, department, employeeId } = saved;
+        updateSignedInUser({ email, firstName, lastName, fullName, jobTitle, department, employeeId });
+      }
       reset(values);
       toast.success('Profile saved');
     } catch (error) {
@@ -144,7 +148,7 @@ function ProfileForm({ user }: { user: UserDetail }) {
     <form onSubmit={onSubmit} noValidate className="space-y-5">
       <FormBanner message={banner} />
       <FormProvider {...form}>
-        <ProfileFields userId={user.id} employeeIdEditable={employeeIdEditable} />
+        <ProfileFields userId={user.id} employeeIdEditable={employeeIdEditable} emailEditable={viewer?.id !== user.id} />
       </FormProvider>
       <div className="flex items-center justify-between gap-2 border-t pt-4">
         <Button asChild variant="link" className="px-0">

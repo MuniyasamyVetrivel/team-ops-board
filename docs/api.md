@@ -536,6 +536,22 @@ keeps it) or `clearPassword: true`; without the key that is 503 `TOOLS_SECRET_KE
 | GET, PUT, DELETE | `/{id}` | Detail, update, delete (recycle bin; managers only) |
 | POST | `/{id}/password` | The saved password, for the department's managers only; audited (`LICENCE_PASSWORD_REVEALED`), `Cache-Control: no-store`; 404 `NO_TOOL_PASSWORD` when none is saved |
 
+### POC Directory: `/api/poc-directory` (`POC_VIEW`, `POC_EDIT`)
+
+Contacts at service providers. Super Admin only, until a Super Admin gives someone access through `/access`; no
+module switch. Changing needs both permissions. Contacts and attachments are deleted to the recycle bin.
+
+| Method | Path | Who | Description |
+|---|---|---|---|
+| GET | `/` | `POC_VIEW` | List: `search` (company, service, category, account ID, name, designation, emails, phones, country), `category`, `pocType`; sort `company`, `name`, `category`, `type`, `updated` |
+| GET | `/options` | `POC_VIEW` | Companies and categories already used |
+| POST | `/` | `POC_EDIT` | Create: `companyName`, `fullName` and `pocType` are required |
+| GET, PUT, DELETE | `/{id}` | `POC_VIEW`; changes `POC_EDIT` | Detail, update (with `version`), delete |
+| GET, POST | `/{id}/attachments` | `POC_VIEW`; upload `POC_EDIT` | Images and files, at most 20 per contact |
+| GET, DELETE | `/{id}/attachments/{fileId}` | `POC_VIEW`; remove `POC_EDIT` | Download (always an attachment), remove |
+| GET | `/access` | Super Admin | Active users with access: `level` (VIEW, EDIT), `inherited` (from a role or department), `superAdmin` |
+| PUT | `/access/{userId}` | Super Admin | `{"level": "NONE" \| "VIEW" \| "EDIT"}`: sets the direct grants, audited as `USER_ACCESS_CHANGED`; 409 `SUPER_ADMIN_HAS_ACCESS` for a Super Admin |
+
 ## Digital Marketing
 
 Every `/api/marketing/**` endpoint needs `MARKETING_VIEW` (a URL rule) in addition to the permission listed. Rules and formulas are in [digital-marketing.md](digital-marketing.md). Month filters are `month` + `year` (defaulting to the current business month). `ownerId` narrows to one owner. `/summary` endpoints compare with the month before, or with `compareMonth` + `compareYear`. `/trend` endpoints take `months` (default 6).
@@ -621,9 +637,10 @@ Every `/api/marketing/**` endpoint needs `MARKETING_VIEW` (a URL rule) in additi
 | GET | `/api/marketing/leads[/export]` | `LEAD_VIEW` | Filters: `search` (name, company, email, country, location, code), `leadType`, `recordType`, `source` (channel), `sourceType` (detailed source), `status`, `followUp`, `engagement` (OPENED/CLICKED), `ownerId`, `month`, `year`, `from`/`to` (date received, inclusive; 400 `INVALID_DATE_RANGE`), `emailCampaignId`, `paidCampaignId`, `contentItemId`. Sort: `date`, `name`, `company`, `status`, `source`, `followUp`, `lastContacted`, `code`, `updated`. The export is named after the filters (`leads[-job-enquiry][-2026-09][-from-…][-to-…].csv`). Each lead carries `leadType`, `counted`, `recordType`, `displayName`, `location`, `industry`, `companySize`, `companyLocation`, `emailEngagement`, `sourceType`, its channel `source`, `sourceFields`, `receivedTime`, `followUpStatus`, `lastContactedAt`, `notes` (M-Team) and `salesUpdate` (S-Team) |
 | GET | `/api/marketing/leads/summary`, `/trend` | `LEAD_VIEW` | Prospective leads by channel against the Website Leads and per-channel targets; trend by channel. Spam is left out of every count but the per-status one; promotional and job enquiries of every count |
 | GET | `/api/marketing/leads/annual` | `LEAD_VIEW` | A whole year at once (`year`, default this year; `ownerId`): all twelve months by channel, the year's total, the year before, every year together, statuses and top campaigns. Same counting rules as the summary. The Leads page shows it for Month = "All months (annual overview)" |
-| POST / PUT | `/api/marketing/leads[/{id}]` | `LEAD_EDIT` | `leadType` (default PROSPECTIVE), `recordType` (INDIVIDUAL needs `name`, COMPANY needs `company`: 400 `NAME_REQUIRED` / `COMPANY_REQUIRED`), `sourceType`, `sourceFields`, `leadDate`, `receivedTime`, `status`, `followUpStatus`, `lastContactedAt` (not in the future: 400 `FUTURE_LAST_CONTACTED`), links, owner, department, `notes`, `salesUpdate`. `emailEngagement` (Email campaign leads only), `location`, `industry`, `companySize`, `companyLocation`. A change of a counted lead's date or channel, or of whether it counts (spam, lead type), needs an open month (409 `MONTH_LOCKED`); leads that don't count are not month-locked. Bulk uploads (`marketing-leads`, `email-campaign-leads`, `rb2b-leads`) may add leads to any past month |
+| POST / PUT | `/api/marketing/leads[/{id}]` | `LEAD_EDIT` | `leadType` (default PROSPECTIVE), `recordType` (INDIVIDUAL needs `name`, COMPANY needs `company`: 400 `NAME_REQUIRED` / `COMPANY_REQUIRED`), `sourceType`, `sourceFields`, `leadDate`, `receivedTime`, `status`, `followUpStatus`, `lastContactedAt` (not in the future: 400 `FUTURE_LAST_CONTACTED`), links, owner, department, `notes`, `salesUpdate`. `emailEngagement` (Email campaign leads only), `location`, `industry`, `companySize`, `companyLocation`. `leadDate` is any day up to today (400 `FUTURE_LEAD_DATE`); leads are not month-locked. The bulk uploads (`marketing-leads`, `email-campaign-leads`, `rb2b-leads`) take `option.dateOrder`: `DETECT`, `DAY_FIRST` or `MONTH_FIRST` |
+| GET | `/api/marketing/leads/repeat-visitors` | `LEAD_VIEW` | People and companies with more than one counted lead, all dates, most visits first (`search`, `ownerId`, `page`, `size`): contact details, `visitCount`, `firstDate`, `lastDate`, `ways: [{sourceType, engagement, visits}]` and every visit |
 | GET | `/api/marketing/leads/ids` | `LEAD_EDIT` | The ids of the leads matching the list's filters (newest first): `{ids, total, truncated}`, at most 1,000, for "select all" |
-| POST | `/api/marketing/leads/bulk-delete` | `LEAD_EDIT` | `{ids}` (1–1,000) to the recycle bin, each audited `LEAD_DELETED` and undoable like a single delete: `{deletedIds, skipped: [{id, code, displayName, reason}]}`. Uploaded leads (CSV, email report, RB2B) can be deleted in any month; a counted lead entered by hand in a closed month is skipped unless the actor is a Super Admin (`deleteLocked` on each lead) |
+| POST | `/api/marketing/leads/bulk-delete` | `LEAD_EDIT` | `{ids}` (1–1,000) to the recycle bin, each audited `LEAD_DELETED` and undoable like a single delete: `{deletedIds, skipped: [{id, code, displayName, reason}]}`. Any month; ids that are no longer leads are skipped |
 | GET | `/api/marketing/leads/link-options?kind&search` | `LEAD_VIEW` | Campaigns or content a lead can name |
 | GET / POST / PUT / DELETE | `/api/marketing/leads/{id}`, `PUT …/{id}/status` | `LEAD_VIEW` / `LEAD_EDIT` | Leads (`LEAD-` codes) |
 | GET | `/api/marketing/backlinks[/export]` | `BACKLINK_VIEW` | Filters: `search`, `status`, `linkType`, `ownerId`, `targetPageId`, `month`, `year`, `stage` (which stage date falls in the month). Sort: `updated`, `code`, `domain`, `authority`, `submitted`, `approved`, `live`, `status` |

@@ -40,6 +40,7 @@ const KnowledgeBasePage = lazy(() => import('@/features/knowledge/KnowledgeBaseP
 const ArticlePage = lazy(() => import('@/features/knowledge/ArticlePage'));
 const DocumentsPage = lazy(() => import('@/features/documents/DocumentsPage'));
 const ToolsLicencesPage = lazy(() => import('@/features/tools-licences/ToolsLicencesPage'));
+const PocDirectoryPage = lazy(() => import('@/features/poc-directory/PocDirectoryPage'));
 const CalendarPage = lazy(() => import('@/features/calendar/CalendarPage'));
 const MarketingDashboardPage = lazy(() => import('@/features/marketing/dashboard/MarketingDashboardPage'));
 const SeoRankingsPage = lazy(() => import('@/features/marketing/seo/SeoRankingsPage'));
@@ -110,6 +111,7 @@ const IMPLEMENTED_PAGES: Record<string, ComponentType> = {
   '/knowledge-base': KnowledgeBasePage,
   '/documents': DocumentsPage,
   '/tools-licences': ToolsLicencesPage,
+  '/poc-directory': PocDirectoryPage,
   '/celebrations/employees': EmployeesPage,
   '/celebrations/important-days': ImportantDaysPage,
   '/celebrations/events': EventsPage,

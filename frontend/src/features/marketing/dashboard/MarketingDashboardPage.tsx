@@ -17,6 +17,7 @@ import { useMarketingFilters } from '../use-marketing-filters';
 import { useMarketingDashboard, type MarketingDashboard } from './api';
 import { ActivitiesPanel, BacklinkPanel, ContentPanel, EmailPanel, LeadSourcePanel, LinkedInPanel, SeoOverviewPanel, TargetAchievementPanel } from './DashboardSections';
 import { DashboardTrendPanel } from './DashboardTrendPanel';
+import { RepeatVisitorsPanel } from './RepeatVisitorsPanel';
 
 /**
  * The Digital Marketing executive dashboard (brief sections 22, 49 and 61): one request for the month, the month
@@ -51,6 +52,8 @@ export default function MarketingDashboardPage() {
       ) : (
         <Body data={dashboard.data} loading={dashboard.isPlaceholderData} months={months} onMonthsChange={setMonths} />
       )}
+
+      {dashboard.data?.leads && <RepeatVisitorsPanel ownerId={filters?.ownerId ?? undefined} />}
 
       <MarketingReferencePanels threshold={context.data?.behindThresholdPct ?? null} />
     </div>

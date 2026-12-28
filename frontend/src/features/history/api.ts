@@ -46,6 +46,7 @@ export type HistoryRecordType =
   | 'FINANCE_EXPENSE'
   | 'FINANCE_BUDGET'
   | 'EXCHANGE_RATE'
+  | 'POINT_OF_CONTACT'
   | 'SETTING'
   | 'SLA_POLICY';
 
@@ -61,7 +62,8 @@ export type ChildRecordType =
   | 'ARTICLE_ATTACHMENT'
   | 'CONTENT_ATTACHMENT'
   | 'OCCASION_ATTACHMENT'
-  | 'VENDOR_CONTRACT_DOCUMENT';
+  | 'VENDOR_CONTRACT_DOCUMENT'
+  | 'CONTACT_ATTACHMENT';
 
 export const HISTORY_PAGE_SIZE = 50;
 

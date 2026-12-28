@@ -39,6 +39,7 @@ import com.teamops.marketing.paid.service.PaidCampaignService;
 import com.teamops.marketing.target.service.TargetService;
 import com.teamops.module.dto.ModuleDtos.Tool;
 import com.teamops.module.service.ModuleAccessService;
+import com.teamops.poc.service.PocDirectoryService;
 import com.teamops.project.service.ProjectService;
 import com.teamops.support.SliceAuth;
 import com.teamops.task.service.TaskService;
@@ -69,7 +70,7 @@ class RecordHistoryAccessTest {
 			mock(ConsultantService.class), mock(ClientService.class), mock(EngagementService.class),
 			mock(AllocationService.class), vendors, mock(VendorContractService.class),
 			mock(LicenceService.class), mock(ExchangeRateService.class), mock(ExpenseService.class),
-			mock(BudgetService.class));
+			mock(BudgetService.class), mock(PocDirectoryService.class));
 
 	@Test
 	void aTaskUsesTheTaskReadCheck() {
@@ -114,7 +115,8 @@ class RecordHistoryAccessTest {
 				"CALENDAR_EVENT", "EMPLOYEE", "IMPORTANT_DAY", "MARKETING_EVENT", "SEO_PAGE", "SEO_KEYWORD",
 				"MARKETING_TARGET", "MARKETING_ACTIVITY", "EMAIL_CAMPAIGN", "PAID_CAMPAIGN", "MARKETING_LEAD",
 				"BACKLINK", "CONTENT_ITEM", "ARTICLE", "ANNOUNCEMENT", "SETTING", "CONSULTANT", "ALLOCATION", "VENDOR",
-				"VENDOR_CONTRACT", "FINANCE_LICENCE", "EXCHANGE_RATE", "FINANCE_EXPENSE", "FINANCE_BUDGET");
+				"VENDOR_CONTRACT", "FINANCE_LICENCE", "EXCHANGE_RATE", "FINANCE_EXPENSE", "FINANCE_BUDGET",
+				"POINT_OF_CONTACT");
 	}
 
 	@Test

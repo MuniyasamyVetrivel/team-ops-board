@@ -23,7 +23,7 @@ public final class AuditCatalog {
 		CAMPAIGNS("Campaigns"), LEADS("Leads"), BACKLINKS("Backlinks"), CONTENT("Content"),
 		CELEBRATIONS("Celebrations and events"), REPORTS("Reports"), SETTINGS("Settings"),
 		BACKUPS("Backups and exports"), MODULES("Department tools"), BENCH("Bench management"),
-		VENDORS("Vendors"), FINANCE("Finance tracker"),
+		VENDORS("Vendors"), FINANCE("Finance tracker"), POC("POC directory"),
 		/** The automatic record changes of every module (each entry also belongs to its record's module). */
 		RECORDS("Record changes");
 
@@ -179,6 +179,9 @@ public final class AuditCatalog {
 					EXCHANGE_RATE_DELETED, EXPENSE_CREATED, EXPENSE_UPDATED, EXPENSE_DELETED, EXPENSE_RECEIPT_ADDED,
 					EXPENSE_RECEIPT_REMOVED, BUDGET_CREATED, BUDGET_UPDATED, BUDGET_DELETED ->
 				Module.FINANCE;
+			case POINT_OF_CONTACT_CREATED, POINT_OF_CONTACT_UPDATED, POINT_OF_CONTACT_DELETED,
+					POINT_OF_CONTACT_ATTACHMENT_ADDED, POINT_OF_CONTACT_ATTACHMENT_REMOVED ->
+				Module.POC;
 		};
 	}
 

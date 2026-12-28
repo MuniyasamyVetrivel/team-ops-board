@@ -4,11 +4,13 @@ import type { InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { api } from '@/lib/api/client';
+import type { PageResponse } from '@/lib/api/types';
 import { makeUser, seoExecutive, superAdmin } from '@/test/fixtures';
 import { arun, bareMarketingDashboard as bare, marketingDashboard as full, priya } from '@/test/marketing-fixtures';
 import { mockApi, renderPage } from '@/test/render';
 
 import type { MarketingContext, ProviderInfo } from '../api';
+import type { RepeatVisitor } from '../leads/api';
 import MarketingDashboardPage from './MarketingDashboardPage';
 
 const originalAdapter = api.defaults.adapter;
@@ -25,6 +27,36 @@ const providers: ProviderInfo[] = [
   { code: 'MANUAL', name: 'Manual entry', category: 'SEO_RANKINGS', automated: false, connected: false, description: 'Positions are recorded monthly.', planned: ['Semrush', 'Google Search Console'] },
 ];
 
+const repeatVisitors: PageResponse<RepeatVisitor> = {
+  content: [
+    {
+      recordType: 'INDIVIDUAL',
+      displayName: 'Anita Rao',
+      designation: 'Head of QA',
+      company: 'Acme Manufacturing',
+      email: 'anita.rao@acme.example',
+      phone: '555 0100',
+      country: 'Australia',
+      visitCount: 3,
+      firstDate: '2026-08-17',
+      lastDate: '2026-10-05',
+      ways: [
+        { sourceType: 'TRACKING_TOOL', engagement: null, visits: 2 },
+        { sourceType: 'EMAIL_CAMPAIGN', engagement: 'CLICKED', visits: 1 },
+      ],
+      visits: [
+        { leadId: 9, code: 'LEAD-000009', date: '2026-10-05', time: '10:14:00', sourceType: 'TRACKING_TOOL', engagement: null, campaignName: null, pagesVisited: 'https://site.example/pricing' },
+        { leadId: 7, code: 'LEAD-000007', date: '2026-09-17', time: null, sourceType: 'EMAIL_CAMPAIGN', engagement: 'CLICKED', campaignName: 'September outreach', pagesVisited: null },
+        { leadId: 4, code: 'LEAD-000004', date: '2026-08-17', time: null, sourceType: 'TRACKING_TOOL', engagement: null, campaignName: null, pagesVisited: null },
+      ],
+    },
+  ],
+  page: 0,
+  size: 10,
+  totalElements: 1,
+  totalPages: 1,
+};
+
 type Handler = (config: InternalAxiosRequestConfig) => unknown;
 function routes(extra: Record<string, Handler> = {}): Record<string, Handler> {
   return {
@@ -32,6 +64,7 @@ function routes(extra: Record<string, Handler> = {}): Record<string, Handler> {
     'GET /marketing/integrations': () => ({ providers }),
     'GET /marketing/imports': () => [],
     'GET /marketing/dashboard': () => full,
+    'GET /marketing/leads/repeat-visitors': () => repeatVisitors,
     ...extra,
   };
 }
@@ -114,6 +147,25 @@ describe('MarketingDashboardPage', () => {
     expect(requests.at(-1)?.params).toMatchObject({ months: 12 });
   });
 
+  it('lists repeat visitors with how often and which ways they came, and each visit', async () => {
+    const user = userEvent.setup();
+    mockApi(routes());
+    renderPage(<MarketingDashboardPage />, superAdmin);
+
+    const table = await screen.findByRole('table', { name: 'Repeat visitors' });
+    const row = within(table).getByText('Anita Rao').closest('tr')!;
+    expect(row).toHaveTextContent('anita.rao@acme.example');
+    expect(within(row).getByRole('cell', { name: '3' })).toBeInTheDocument();
+    expect(row).toHaveTextContent(/× 2/);
+    expect(row).toHaveTextContent('Email campaign (Opened and clicked) × 1');
+
+    await user.click(within(row).getByRole('button', { name: 'Show the visits of Anita Rao' }));
+    const visits = within(screen.getByRole('list', { name: 'Visits of Anita Rao' })).getAllByRole('listitem');
+    expect(visits).toHaveLength(3);
+    expect(visits[1]).toHaveTextContent('September outreach');
+    expect(within(visits[1]!).getByRole('link', { name: 'LEAD-000007' })).toHaveAttribute('href', '/digital-marketing/leads?lead=7');
+  });
+
   it('shows only the activities to a viewer without module permissions', async () => {
     mockApi(routes({ 'GET /marketing/dashboard': () => bare }));
     renderPage(<MarketingDashboardPage />, makeUser(['EMPLOYEE'], ['MARKETING_VIEW']));
@@ -121,6 +173,7 @@ describe('MarketingDashboardPage', () => {
     expect(await screen.findByText('Recurring activities')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: /Marketing performance/ })).not.toBeInTheDocument();
     expect(screen.queryByText('SEO ranking overview')).not.toBeInTheDocument();
+    expect(screen.queryByText('Repeat visitors')).not.toBeInTheDocument();
     expect(screen.queryByText('Target achievement')).not.toBeInTheDocument();
     expect(screen.getByText('No marketing modules to chart for your access.')).toBeInTheDocument();
     expect(screen.getByText('Nothing open is due by the end of the month.')).toBeInTheDocument();

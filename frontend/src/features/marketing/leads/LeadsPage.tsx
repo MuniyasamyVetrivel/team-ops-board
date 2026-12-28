@@ -1,4 +1,4 @@
-import { ChevronDown, Download, FileUp, Lock, Plus, UserPlus } from 'lucide-react';
+import { ChevronDown, Download, FileUp, Plus, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
 import { EmptyState } from '@/components/common/EmptyState';
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -176,6 +177,9 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
   const [followUp, setFollowUp] = useState('');
   // Every lead, whatever its date ("All months", or "All years" in the annual overview).
   const [allDates, setAllDates] = useState(false);
+  // Any date range by date received; it takes the place of the month (or year) above.
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [sort, setSort] = useState(SORTS[0]!.value);
   const [page, setPage] = useState(0);
   const [downloading, setDownloading] = useState(false);
@@ -192,10 +196,11 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
     status: status ? [status as LeadStatus] : undefined,
     followUp: followUp ? [followUp as LeadFollowUpStatus] : undefined,
     ownerId: filters.ownerId ?? undefined,
-    ...(allDates ? {} : annual ? { from: `${filters.year}-01-01`, to: `${filters.year}-12-31` } : { month: filters.month, year: filters.year }),
+    ...(allDates ? {} : from || to ? { from: from || undefined, to: to || undefined } : annual ? { from: `${filters.year}-01-01`, to: `${filters.year}-12-31` } : { month: filters.month, year: filters.year }),
   };
   const leads = useLeads({ ...query, sort, page, size: 25 });
-  const period = annual ? String(filters.year) : periodLabel(filters.month, filters.year);
+  const days = [from && `from ${dayFormat.format(parseLocalDate(from))}`, to && `to ${dayFormat.format(parseLocalDate(to))}`].filter(Boolean).join(' ');
+  const dated = days ? `received ${days}` : `dated in ${annual ? filters.year : periodLabel(filters.month, filters.year)}`;
 
   function filter<T>(setter: (value: T) => void) {
     return (value: T) => {
@@ -206,8 +211,7 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
   }
 
   const pageLeads = leads.data?.content ?? [];
-  const selectable = pageLeads.filter((l) => !l.deleteLocked);
-  const pageSelected = selectable.length > 0 && selectable.every((l) => selected.has(l.id));
+  const pageSelected = pageLeads.length > 0 && pageLeads.every((l) => selected.has(l.id));
 
   function toggle(id: number, on: boolean) {
     const next = new Set(selected);
@@ -218,7 +222,7 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
 
   function togglePage(on: boolean) {
     const next = new Set(selected);
-    selectable.forEach((l) => (on ? next.add(l.id) : next.delete(l.id)));
+    pageLeads.forEach((l) => (on ? next.add(l.id) : next.delete(l.id)));
     setSelected(next);
   }
 
@@ -230,7 +234,7 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
         <div>
           <h2 className="text-card-title font-semibold">Leads</h2>
-          <p className="mt-0.5 text-label text-muted-foreground">{allDates ? 'Every lead' : `Dated in ${period}`}</p>
+          <p className="mt-0.5 text-label text-muted-foreground">{allDates ? 'Every lead' : dated.charAt(0).toUpperCase() + dated.slice(1)}</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => setDownloading(true)}>
           <Download aria-hidden />
@@ -298,6 +302,14 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
           ))}
         </Select>
         <label className="flex items-center gap-2 text-sm whitespace-nowrap">
+          From
+          <Input type="date" aria-label="Received from" value={from} max={to || undefined} disabled={allDates} onChange={(e) => filter(setFrom)(e.target.value)} />
+        </label>
+        <label className="flex items-center gap-2 text-sm whitespace-nowrap">
+          To
+          <Input type="date" aria-label="Received to" value={to} min={from || undefined} disabled={allDates} onChange={(e) => filter(setTo)(e.target.value)} />
+        </label>
+        <label className="flex items-center gap-2 text-sm whitespace-nowrap">
           <Checkbox checked={allDates} onChange={(e) => filter(setAllDates)(e.target.checked)} />
           {annual ? 'All years' : 'All months'}
         </label>
@@ -313,7 +325,7 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
       ) : leads.data.content.length === 0 ? (
         <EmptyState
           icon={UserPlus}
-          title={filtered ? 'No leads match these filters' : allDates ? `No ${typeName} yet` : `No ${typeName} dated in ${period}`}
+          title={filtered ? 'No leads match these filters' : allDates ? `No ${typeName} yet` : `No ${typeName} ${dated}`}
           description={canEdit ? 'Add leads by hand, or bulk upload an email campaign report, RB2B visitors or a lead file.' : undefined}
         />
       ) : (
@@ -324,7 +336,7 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
               <TableRow>
                 {canEdit && (
                   <TableHead className="w-10 pr-0">
-                    <Checkbox aria-label="Select every lead on this page" checked={pageSelected} disabled={selectable.length === 0} onChange={(e) => togglePage(e.target.checked)} />
+                    <Checkbox aria-label="Select every lead on this page" checked={pageSelected} disabled={pageLeads.length === 0} onChange={(e) => togglePage(e.target.checked)} />
                   </TableHead>
                 )}
                 <TableHead>Lead</TableHead>
@@ -344,8 +356,6 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
                       <Checkbox
                         aria-label={`Select ${l.displayName}`}
                         checked={selected.has(l.id)}
-                        disabled={l.deleteLocked}
-                        title={l.deleteLocked ? 'Entered by hand in a closed month: only a Super Admin can delete it' : undefined}
                         onChange={(e) => toggle(l.id, e.target.checked)}
                       />
                     </TableCell>
@@ -381,12 +391,6 @@ function LeadList({ filters, annual, canEdit, source, onSourceChange, onOpen }: 
                     <span className="inline-flex items-center gap-1">
                       {dayFormat.format(parseLocalDate(l.leadDate))}
                       {l.receivedTime && <span className="text-xs text-muted-foreground">{l.receivedTime.slice(0, 5)}</span>}
-                      {l.countLocked && (
-                        <span className="text-muted-foreground" title="Month closed: date and source stay as counted">
-                          <Lock className="size-3.5" aria-hidden />
-                          <span className="sr-only">(month closed)</span>
-                        </span>
-                      )}
                     </span>
                   </TableCell>
                   <TableCell>

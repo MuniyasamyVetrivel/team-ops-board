@@ -221,6 +221,15 @@ public enum AuditAction {
 	BUDGET_CREATED,
 	/** A budget's amount or notes changed ({@code changes} holds from/to). */
 	BUDGET_UPDATED,
-	BUDGET_DELETED
+	BUDGET_DELETED,
+	/** A contact was added to the POC Directory (company, name, type). */
+	POINT_OF_CONTACT_CREATED,
+	/** A contact's details changed ({@code changes} holds from/to). */
+	POINT_OF_CONTACT_UPDATED,
+	POINT_OF_CONTACT_DELETED,
+	/** An image or file was added to a contact (fileId, fileName). */
+	POINT_OF_CONTACT_ATTACHMENT_ADDED,
+	/** An image or file was removed from a contact (fileId, fileName). */
+	POINT_OF_CONTACT_ATTACHMENT_REMOVED
 
 }

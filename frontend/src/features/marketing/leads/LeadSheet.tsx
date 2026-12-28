@@ -1,4 +1,4 @@
-import { Briefcase, Building, CalendarDays, Factory, Globe, Link as LinkIcon, Lock, Mail, MapPin, Pencil, Phone, Users } from 'lucide-react';
+import { Briefcase, Building, CalendarDays, Factory, Globe, Link as LinkIcon, Mail, MapPin, Pencil, Phone, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -177,12 +177,6 @@ function LeadBody({ leadId, canEdit, onClose }: { leadId: number; canEdit: boole
                   <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden />
                   {dayFormat.format(parseLocalDate(l.leadDate))}
                   {l.receivedTime && <span>· {l.receivedTime.slice(0, 5)}</span>}
-                  {l.countLocked && (
-                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="The month is closed: date and source stay as counted">
-                      <Lock className="size-3.5" aria-hidden />
-                      Month closed
-                    </span>
-                  )}
                 </span>
               </Detail>
               <Detail label="Source">

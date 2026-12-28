@@ -187,9 +187,9 @@ The flow follows the three diagrams in `docs/leads-feature`.
   - **Promotional enquiry** (someone selling their own services) and **Job enquiry** (someone asking for a job): kept,
     filtered and downloaded, but counted nowhere (no target, total, trend, conversion share, dashboard or report).
   - `LeadType.counted()` and `MarketingLead.counted()` (prospective and not spam); SQL counts use
-    `LeadQuery.PROSPECTIVE` / `LeadQuery.COUNTED`. Only counted leads are held by the month lock, so an enquiry can be
-    added, retyped or deleted in a closed month; changing a lead into or out of Prospective is a change of its month's
-    counts and needs an open month.
+    `LeadQuery.PROSPECTIVE` / `LeadQuery.COUNTED`.
+- **Date received** may be any day up to today. Leads are not month-locked: anyone with `LEAD_EDIT` adds, changes and
+  deletes them in any month, and that month's counts and target achievement follow.
 - **Record type:**
   - **Individual contact**: full name (required), designation, email, contact number and LinkedIn profile.
   - **Company only**: company name (required). The personal fields are cleared.
@@ -228,7 +228,6 @@ The flow follows the three diagrams in `docs/leads-feature`.
 - **Lead statuses:** new, contacted, qualified, converted, lost, disqualified, spam.
   - **Spam** is kept for the history but is not a lead. It counts towards no target, total, conversion share or
     content lead count, only in the per-status figures.
-  - Marking a lead as spam (or back) changes its month's counts, so it needs an open month.
 - **Follow-up status:** not started, pending, scheduled, in progress, completed, overdue, not required. The team picks
   it; it is not computed.
 - **Last contacted** (date and time), **M-Team notes** (marketing) and **S-Team update** (sales).
@@ -238,7 +237,8 @@ The flow follows the three diagrams in `docs/leads-feature`.
 - Leads feed the Website Leads target (every counted lead in the month) and the per-channel lead targets. The leads page
   shows the month against the Website Leads target, with each channel against its own target.
 - The list has a tab per lead type (Prospective first, and All types) and filters by channel, status, follow-up
-  status, record type and email engagement (API also takes `sourceType`, `from` and `to`). It sorts by date, name,
+  status, record type and email engagement, and any date range (From / To, in place of the page's month; the API also
+  takes `sourceType`). It sorts by date, name,
   company, last contacted or follow-up.
 - **Download report** opens a dialog: lead types (ticked from the current tab), the page's month, a date range or all
   dates, channel, status, follow-up, record type and engagement. The CSV has every lead field, a "Counts as a lead"
@@ -255,9 +255,21 @@ Each asks first for the **lead type** of every row in the file.
 | RB2B visitors | `rb2b-leads` | Company sheet: Company Name, Industry, Visitor Location, Employees count, Company Website, Company LinkedIn URL, Company Location, Source, Pages Visited, Date and Time. Personal sheet: First Name, Last Name, Work Email, Phone Number, Job Title, Company Name, LinkedIn, Visitor Location, Source, Pages Visited | Tracking tool leads: a row with a name or email is an individual, otherwise company only. Source → Traffic source, first page → Landing page. "Date and Time" such as `08/09/2026 12:44 AM EDT` (month first) is converted to business time; rows without one take the upload's date (today by default) |
 | Leads | `marketing-leads` | The lead template (every lead field, including `lead_type`) | Any lead |
 
-- "NA", "N/A", "-" and similar count as empty; bare domains get `https://`; duplicates (the same email on the same day,
-  the same company-only company on the same day, or an already imported external id) are invalid rows.
-- Prospective rows follow the month lock like hand-made leads (closed months only for a Super Admin).
+- "NA", "N/A", "-" and similar count as empty; bare domains get `https://`; an already imported external
+  id is an invalid row.
+- **The same person or company may come any number of times, and every visit counts.** Only an exact copy is refused
+  (same person, day, time, source, engagement and source details: `LeadImports.Visit`), so uploading a file twice adds
+  nothing. Rows without a date take the upload's date, so the same undated file uploaded on another day counts again.
+- **Dates** (`ReportDates`): `2026-09-17`, `17/09/2026`, `17-Sep-26`, Excel date numbers and more, with or without a time.
+  "Day and month order" is chosen per file (`dateOrder`): `DETECT` (default; a date such as 05/11/2026 that could be
+  either is an invalid row, never guessed), `DAY_FIRST` or `MONTH_FIRST` (default for RB2B).
+
+### Repeat visitors
+
+The marketing dashboard's **Repeat visitors** panel (`GET /api/marketing/leads/repeat-visitors`) lists people and
+companies with more than one counted lead, whatever the month: contact details, how many times, which ways (source and
+email engagement) and each visit. People are matched by email, else LinkedIn profile, else name and company together;
+company-only leads by company name. Nothing is stored (`LeadQuery.repeatVisitors`).
 
 ## Backlinks (brief sections 45–46)
 

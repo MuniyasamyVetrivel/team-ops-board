@@ -41,6 +41,7 @@ import com.teamops.marketing.lead.dto.LeadDtos.LeadItem;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadSummary;
 import com.teamops.marketing.lead.dto.LeadDtos.LeadTrend;
 import com.teamops.marketing.lead.dto.LeadDtos.LinkOption;
+import com.teamops.marketing.lead.dto.LeadDtos.RepeatVisitor;
 import com.teamops.marketing.lead.dto.LeadDtos.SaveLead;
 import com.teamops.marketing.lead.entity.EmailEngagement;
 import com.teamops.marketing.lead.entity.LeadFollowUpStatus;
@@ -93,10 +94,10 @@ public class LeadController {
 			@RequestParam(required = false) Long emailCampaignId, @RequestParam(required = false) Long paidCampaignId,
 			@RequestParam(required = false) Long contentItemId,
 			@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
-			@RequestParam(required = false) String sort, @AuthenticationPrincipal AuthenticatedUser viewer) {
+			@RequestParam(required = false) String sort) {
 		LeadFilter filter = filter(search, leadType, recordType, source, sourceType, status, followUp, engagement, ownerId,
 				optionalPeriod(month, year), from, to, emailCampaignId, paidCampaignId, contentItemId);
-		return leadService.search(filter, PageRequests.of(page, size, sort, SORTS, "date,desc"), viewer);
+		return leadService.search(filter, PageRequests.of(page, size, sort, SORTS, "date,desc"));
 	}
 
 	/**
@@ -121,6 +122,15 @@ public class LeadController {
 	public AnnualLeads annual(@RequestParam(required = false) Integer year,
 			@RequestParam(required = false) Long ownerId) {
 		return leadService.annual(year, ownerId);
+	}
+
+	/** People and companies that came more than once (all dates), with how often, which ways and every visit. */
+	@GetMapping("/repeat-visitors")
+	@PreAuthorize("hasAuthority('LEAD_VIEW')")
+	public PageResponse<RepeatVisitor> repeatVisitors(@RequestParam(required = false) String search,
+			@RequestParam(required = false) Long ownerId, @RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "10") int size) {
+		return leadService.repeatVisitors(search, ownerId, page, size);
 	}
 
 	/** Leads per month and source for {@code months} months (default 12, at most 36) ending with month/year. */
@@ -201,8 +211,8 @@ public class LeadController {
 
 	@GetMapping("/{id}")
 	@PreAuthorize("hasAuthority('LEAD_VIEW')")
-	public LeadItem get(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedUser viewer) {
-		return leadService.get(id, viewer);
+	public LeadItem get(@PathVariable Long id) {
+		return leadService.get(id);
 	}
 
 	@PostMapping
@@ -248,8 +258,7 @@ public class LeadController {
 	}
 
 	/**
-	 * Deletes many leads at once (to the recycle bin). Leads it may not delete (counted in a closed month and entered
-	 * by hand, unless the actor is a Super Admin) are left and listed in {@code skipped}.
+	 * Deletes many leads at once (to the recycle bin); ids that are no longer leads are listed in {@code skipped}.
 	 */
 	@PostMapping("/bulk-delete")
 	@PreAuthorize("hasAuthority('LEAD_EDIT')")

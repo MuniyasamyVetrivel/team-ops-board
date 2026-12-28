@@ -1,4 +1,4 @@
-import { Camera, ChevronDown, CircleUser, KeyRound, LogOut } from 'lucide-react';
+import { Camera, ChevronDown, CircleUser, KeyRound, LogOut, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -46,6 +46,12 @@ export function UserMenu() {
             <DropdownMenuItem onSelect={() => navigate(`/team/${user.id}`)}>
               <CircleUser aria-hidden />
               My profile
+            </DropdownMenuItem>
+          )}
+          {hasPermission(user, 'TEAM_VIEW') && hasPermission(user, 'USER_MANAGE') && (
+            <DropdownMenuItem onSelect={() => navigate(`/team/${user.id}?edit=1`)}>
+              <Pencil aria-hidden />
+              Edit my profile
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onSelect={() => setPhotoOpen(true)}>

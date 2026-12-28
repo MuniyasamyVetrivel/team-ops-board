@@ -1,6 +1,6 @@
-import { ArrowLeft, Camera, Clock, Gauge, IdCard, Lock, Mail, MapPin, Phone, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Camera, Clock, Gauge, IdCard, Lock, Mail, MapPin, Pencil, Phone, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 
 import { ErrorState } from '@/components/common/ErrorState';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { RoleBadges } from '@/features/admin/users/RoleBadges';
+import { UserDrawer } from '@/features/admin/users/UserDrawer';
 import { canChangePhoto, hasPermission, type RoleCode } from '@/features/auth/permissions';
 import { useAuth } from '@/features/auth/use-auth';
 import { PhotoDialog } from '@/features/profile-photo/PhotoDialog';
@@ -78,6 +79,18 @@ export default function TeamProfilePage() {
   const { user: viewer } = useAuth();
   const profile = useTeamProfile(Number(id));
   const [photoOpen, setPhotoOpen] = useState(false);
+  // In the URL, so the account menu's "Edit my profile" opens the form straight away.
+  const [params, setParams] = useSearchParams();
+  const setEditing = (editing: boolean) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (editing) next.set('edit', '1');
+        else next.delete('edit');
+        return next;
+      },
+      { replace: true },
+    );
 
   const back = (
     <Button asChild variant="ghost" size="sm" className="-ml-2">
@@ -114,6 +127,16 @@ export default function TeamProfilePage() {
   const { member, roles, memberSince, directReports, canViewWork } = profile.data;
   const isSelf = viewer?.id === member.id;
   const mayChangePhoto = canChangePhoto(viewer, member.id);
+  const mayEdit = hasPermission(viewer, 'USER_MANAGE');
+  const orAdd = (value: string | null, what: string) =>
+    value ??
+    (isSelf && mayEdit ? (
+      <button type="button" className="text-primary hover:underline" onClick={() => setEditing(true)}>
+        Add {what}
+      </button>
+    ) : (
+      '—'
+    ));
 
   return (
     <div className="space-y-6">
@@ -151,10 +174,16 @@ export default function TeamProfilePage() {
               <RoleBadges roles={roles as RoleCode[]} />
             </div>
           </div>
-          {hasPermission(viewer, 'USER_MANAGE') && (
-            <Button asChild variant="outline">
-              <Link to="/admin/users">Manage users</Link>
-            </Button>
+          {mayEdit && (
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setEditing(true)}>
+                <Pencil aria-hidden />
+                {isSelf ? 'Edit my profile' : 'Edit profile'}
+              </Button>
+              <Button asChild variant="outline">
+                <Link to="/admin/users">Manage users</Link>
+              </Button>
+            </div>
           )}
         </div>
       </Card>
@@ -175,9 +204,9 @@ export default function TeamProfilePage() {
                   {member.email}
                 </a>
               </Detail>
-              <Detail icon={Phone} label="Phone">{member.phone ?? '—'}</Detail>
-              <Detail icon={MapPin} label="Location">{member.location ?? '—'}</Detail>
-              <Detail icon={Clock} label="Working hours">{member.workingHours ?? '—'}</Detail>
+              <Detail icon={Phone} label="Phone">{orAdd(member.phone, 'phone')}</Detail>
+              <Detail icon={MapPin} label="Location">{orAdd(member.location, 'location')}</Detail>
+              <Detail icon={Clock} label="Working hours">{orAdd(member.workingHours, 'working hours')}</Detail>
             </dl>
             <div className="mt-5 space-y-3 border-t pt-4 text-sm">
               <div>
@@ -232,6 +261,7 @@ export default function TeamProfilePage() {
 
       {canViewWork && <WorkHistory userId={member.id} fullName={member.fullName} firstName={member.firstName} />}
 
+      {mayEdit && <UserDrawer userId={params.has('edit') ? member.id : null} onClose={() => setEditing(false)} />}
       {mayChangePhoto && (
         <PhotoDialog open={photoOpen} onOpenChange={setPhotoOpen} userId={isSelf ? null : member.id} name={member.fullName} current={member} />
       )}

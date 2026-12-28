@@ -43,6 +43,9 @@ const MARKETING_PAIRS: readonly (readonly [PermissionCode, PermissionCode])[] = 
   ['CELEBRATIONS_EDIT', 'MARKETING_VIEW'],
 ];
 
+/** Every pair the server checks on direct grants (UserService.assertConsistent). */
+const EDIT_PAIRS: typeof MARKETING_PAIRS = [...MARKETING_PAIRS, ['POC_EDIT', 'POC_VIEW']];
+
 const MARKETING_PERMISSIONS = new Set<PermissionCode>(MARKETING_PAIRS.flat());
 
 /**
@@ -55,11 +58,11 @@ export function toggleGrant(grants: readonly PermissionCode[], code: PermissionC
   if (checked) {
     next.add(code);
     if (MARKETING_PERMISSIONS.has(code)) next.add('MARKETING_VIEW');
-    for (const [edit, view] of MARKETING_PAIRS) if (edit === code) next.add(view);
+    for (const [edit, view] of EDIT_PAIRS) if (edit === code) next.add(view);
   } else {
     next.delete(code);
     if (code === 'MARKETING_VIEW') MARKETING_PERMISSIONS.forEach((marketing) => next.delete(marketing));
-    for (const [edit, view] of MARKETING_PAIRS) if (view === code) next.delete(edit);
+    for (const [edit, view] of EDIT_PAIRS) if (view === code) next.delete(edit);
   }
   return [...next];
 }
@@ -76,4 +79,5 @@ export const MODULE_LABELS: Record<string, string> = {
   REPORT: 'Reports',
   ADMIN: 'Administration',
   MARKETING: 'Digital Marketing',
+  POC: 'POC Directory',
 };

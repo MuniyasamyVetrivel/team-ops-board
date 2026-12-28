@@ -15,8 +15,10 @@ import java.util.stream.Collectors;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
+import com.teamops.common.config.BusinessCalendar;
 import com.teamops.common.csv.CsvColumn;
 import com.teamops.common.csv.CsvImporter;
+import com.teamops.common.csv.ImportDtos.ImportOption;
 import com.teamops.common.csv.RowReader;
 import com.teamops.common.exception.ApiException;
 import com.teamops.common.security.AuthenticatedUser;
@@ -35,6 +37,7 @@ import com.teamops.marketing.lead.entity.LeadRecordType;
 import com.teamops.marketing.lead.entity.LeadSourceType;
 import com.teamops.marketing.lead.entity.LeadStatus;
 import com.teamops.marketing.lead.entity.LeadType;
+import com.teamops.marketing.lead.service.ReportDates.DateOrder;
 import com.teamops.marketing.lead.repository.LeadQuery.LinkKind;
 import com.teamops.marketing.paid.entity.PaidCampaign;
 import com.teamops.marketing.paid.repository.PaidCampaignRepository;
@@ -50,7 +53,7 @@ import lombok.RequiredArgsConstructor;
  * ({@link LeadImports#check}): a name for an individual or a company for a company-only lead, not in the future, in an
  * open month when the lead counts (any past month for a Super Admin), and a {@code campaign} that fits the source
  * ({@link LeadRules}), matched by external id or URL, or else by a unique name. A row with an {@code external_id}
- * already imported, or a lead already recorded for the same email or company on the same date, is rejected.
+ * already imported, or an exact copy of a visit already recorded, is rejected.
  */
 @Component
 @RequiredArgsConstructor
@@ -63,7 +66,7 @@ public class LeadCsvImporter implements CsvImporter<LeadImportRow> {
 			CsvColumn.optional("record_type", "INDIVIDUAL (default) or COMPANY", "INDIVIDUAL"),
 			CsvColumn.optional("name", "Full name; required for an individual", "Anita Rao"),
 			CsvColumn.required("source", "Lead source, e.g. EMAIL_CAMPAIGN, WEBSITE_FORM_SUBMISSION, LINKEDIN_LIKE, REFERRAL (the older ORGANIC, EMAIL, LINKEDIN and WEBSITE still work)", "EMAIL_CAMPAIGN"),
-			CsvColumn.required("lead_date", "Date received, YYYY-MM-DD", "2026-10-06"),
+			CsvColumn.required("lead_date", "Date received, e.g. 2026-10-06, 06/10/2026 or 6-Oct-2026", "2026-10-06"),
 			CsvColumn.optional("received_time", "Time received, HH:MM (24-hour)", "14:30"),
 			CsvColumn.optional("designation", "Designation", "Head of QA"),
 			CsvColumn.optional("company", "Company name; required for a company-only lead", "Acme Manufacturing"),
@@ -114,6 +117,8 @@ public class LeadCsvImporter implements CsvImporter<LeadImportRow> {
 
 	private final UserRepository userRepository;
 
+	private final BusinessCalendar calendar;
+
 	@Override
 	public String type() {
 		return TYPE;
@@ -126,7 +131,7 @@ public class LeadCsvImporter implements CsvImporter<LeadImportRow> {
 
 	@Override
 	public String description() {
-		return "Leads from a website form or CRM export. Each row counts in the month of its lead date; rows already imported are rejected.";
+		return "Leads from a website form or CRM export. Each row counts in the month of its lead date; the same person may come more than once, and only exact copies are rejected.";
 	}
 
 	@Override
@@ -140,7 +145,18 @@ public class LeadCsvImporter implements CsvImporter<LeadImportRow> {
 	}
 
 	@Override
+	public List<ImportOption> options(AuthenticatedUser actor) {
+		return List.of(LeadImports.dateOrderOption(DateOrder.DETECT));
+	}
+
+	@Override
 	public ImportSession<LeadImportRow> open(AuthenticatedUser actor) {
+		return open(actor, ImportOptions.NONE);
+	}
+
+	@Override
+	public ImportSession<LeadImportRow> open(AuthenticatedUser actor, ImportOptions options) {
+		DateOrder dateOrder = LeadImports.dateOrder(options, DateOrder.DETECT);
 		Map<String, User> owners = userRepository.findActiveWithPermission(MarketingContextService.MARKETING_VIEW, UserStatus.ACTIVE)
 			.stream()
 			.collect(Collectors.toMap(u -> u.getEmail().toLowerCase(Locale.ROOT), Function.identity(), (a, b) -> a));
@@ -165,8 +181,10 @@ public class LeadCsvImporter implements CsvImporter<LeadImportRow> {
 				LeadRecordType recordType = row.choice("record_type", LeadRecordType.class);
 				String name = row.text("name", 200);
 				LeadSourceType source = source(row);
-				LocalDate leadDate = row.date("lead_date");
-				LocalTime receivedTime = time(row, "received_time");
+				ReportDates.Received received = received(row);
+				LocalDate leadDate = received == null ? null : received.date();
+				LocalTime ownTime = time(row, "received_time");
+				LocalTime receivedTime = ownTime == null && received != null ? received.time() : ownTime;
 				String designation = row.text("designation", 200);
 				String company = row.text("company", 200);
 				String email = row.email("email");
@@ -262,6 +280,20 @@ public class LeadCsvImporter implements CsvImporter<LeadImportRow> {
 						emailCampaignId, paidCampaignId, contentItemId, ownerId, departmentId, notes, salesUpdate);
 				imports.check(row, lead, CHECKED, actor);
 				return row.valid() ? lead : null;
+			}
+
+			private ReportDates.Received received(RowReader row) {
+				String value = row.text("lead_date", 100);
+				if (value == null) {
+					return null;
+				}
+				try {
+					return ReportDates.parse(value, calendar.zone(), dateOrder);
+				}
+				catch (IllegalArgumentException ex) {
+					row.error("lead_date", ex.getMessage());
+					return null;
+				}
 			}
 
 			@Override

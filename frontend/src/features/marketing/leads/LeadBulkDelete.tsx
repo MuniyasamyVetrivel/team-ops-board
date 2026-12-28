@@ -29,7 +29,7 @@ interface LeadBulkBarProps {
 /**
  * The bar above the lead table while leads are ticked: how many, "Select all N matching" (the server's ids for the
  * same filters, up to 1,000), "Delete" with a confirmation, and "Clear". Deleted leads go to the recycle bin, with an
- * Undo; leads the server leaves (counted in a closed month and entered by hand) are listed in a warning.
+ * Undo; leads that are already gone are listed in a warning.
  */
 export function LeadBulkBar({ selected, onSelect, pageSelected, total, query }: LeadBulkBarProps) {
   const [confirming, setConfirming] = useState(false);
@@ -92,7 +92,6 @@ export function LeadBulkBar({ selected, onSelect, pageSelected, total, query }: 
           </DialogHeader>
           <DialogBody className="space-y-2 text-sm text-muted-foreground">
             <p>Right after deleting you can undo it; later, a Super Admin can restore them from the Recycle Bin.</p>
-            <p>Uploaded leads can be deleted from any month. Leads entered by hand in a closed month are left as they are, unless you are a Super Admin.</p>
           </DialogBody>
           <DialogFooter>
             <Button variant="outline" disabled={remove.isPending} onClick={() => setConfirming(false)}>

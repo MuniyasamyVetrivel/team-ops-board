@@ -7,6 +7,7 @@ import {
   ChartColumn,
   ChartLine,
   ClipboardList,
+  ContactRound,
   DatabaseBackup,
   FileText,
   FolderKanban,
@@ -106,6 +107,8 @@ export const NAVIGATION: NavSection[] = [
       { label: 'Documents', path: '/documents', icon: FileText, permission: 'DOCUMENT_VIEW', description: 'Versioned department documents.' },
       // For everyone: the server shows each person their department's tools (ToolAccess); managers edit them.
       { label: 'Tools & Licences', path: '/tools-licences', icon: KeyRound, description: 'Your department’s software, accounts, licences and renewals.' },
+      // Super Admin only until they give someone access from the page ("Manage access").
+      { label: 'POC Directory', path: '/poc-directory', icon: ContactRound, permission: 'POC_VIEW', description: 'Contacts at every service provider.' },
       { label: 'Team', path: '/team', icon: Users, permission: 'TEAM_VIEW', description: 'Team directory and employee profiles.' },
     ],
   },

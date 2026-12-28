@@ -65,6 +65,8 @@ import com.teamops.marketing.target.entity.TargetType;
 import com.teamops.marketing.target.service.TargetService;
 import com.teamops.module.entity.DepartmentModule;
 import com.teamops.module.service.ModuleAccessService;
+import com.teamops.poc.entity.PointOfContact;
+import com.teamops.poc.service.PocDirectoryService;
 import com.teamops.project.entity.Project;
 import com.teamops.project.service.ProjectService;
 import com.teamops.sla.entity.SlaPolicy;
@@ -109,7 +111,8 @@ public class RecordHistoryAccess {
 			EmailCampaignService emailCampaigns, TargetService targets, ModuleAccessService moduleAccess,
 			ConsultantService consultants, ClientService clients, EngagementService engagements,
 			AllocationService allocations, VendorService vendors, VendorContractService contracts,
-			LicenceService licences, ExchangeRateService exchangeRates, ExpenseService expenses, BudgetService budgets) {
+			LicenceService licences, ExchangeRateService exchangeRates, ExpenseService expenses, BudgetService budgets,
+			PocDirectoryService pocDirectory) {
 		register(Task.class, (id, u) -> {
 			require(u, "TASK_VIEW");
 			tasks.get(id, u);
@@ -184,7 +187,7 @@ public class RecordHistoryAccess {
 		});
 		register(MarketingLead.class, (id, u) -> {
 			require(u, "MARKETING_VIEW", "LEAD_VIEW");
-			leads.get(id, u);
+			leads.get(id);
 		});
 		register(Backlink.class, (id, u) -> {
 			require(u, "MARKETING_VIEW", "BACKLINK_VIEW");
@@ -233,6 +236,10 @@ public class RecordHistoryAccess {
 		register(FinanceBudget.class, (id, u) -> {
 			requireModule(moduleAccess, u, FinanceModule.KEY);
 			budgets.get(id);
+		});
+		register(PointOfContact.class, (id, u) -> {
+			require(u, PermissionCodes.POC_VIEW);
+			pocDirectory.get(id);
 		});
 	}
 

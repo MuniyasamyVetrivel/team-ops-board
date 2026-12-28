@@ -77,7 +77,7 @@ class LeadApiSecurityTest {
 	void leadsNeedLeadView() throws Exception {
 		for (AuthenticatedUser user : List.of(SliceAuth.EMPLOYEE, CAMPAIGNS_ONLY)) {
 			for (String path : List.of("/api/marketing/leads", "/api/marketing/leads/1", "/api/marketing/leads/summary",
-					"/api/marketing/leads/trend", "/api/marketing/leads/annual", "/api/marketing/leads/export",
+					"/api/marketing/leads/trend", "/api/marketing/leads/annual", "/api/marketing/leads/repeat-visitors", "/api/marketing/leads/export",
 					"/api/marketing/leads/link-options?kind=EMAIL_CAMPAIGN")) {
 				mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(user))).andExpect(status().isForbidden());
 			}

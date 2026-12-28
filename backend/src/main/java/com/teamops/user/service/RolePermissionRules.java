@@ -8,6 +8,7 @@ import java.util.function.BiConsumer;
 
 import com.teamops.common.exception.ApiException;
 import com.teamops.common.security.AuthenticatedUser;
+import com.teamops.user.entity.PermissionCodes;
 import com.teamops.user.entity.RoleCodes;
 
 /**
@@ -33,7 +34,8 @@ final class RolePermissionRules {
 			Map.entry("SLA_MANAGE", "TICKET_VIEW"), Map.entry("PROJECT_EDIT", "PROJECT_VIEW"),
 			Map.entry("APPROVAL_DECIDE", "APPROVAL_VIEW"), Map.entry("APPROVAL_CONFIGURE", "APPROVAL_VIEW"),
 			Map.entry("KB_EDIT", "KB_VIEW"), Map.entry("DOCUMENT_EDIT", "DOCUMENT_VIEW"),
-			Map.entry("CALENDAR_EDIT", "CALENDAR_VIEW"), Map.entry("REPORT_EXPORT", "REPORT_VIEW"));
+			Map.entry("CALENDAR_EDIT", "CALENDAR_VIEW"), Map.entry("REPORT_EXPORT", "REPORT_VIEW"),
+			Map.entry(PermissionCodes.POC_EDIT, PermissionCodes.POC_VIEW));
 
 	private RolePermissionRules() {
 	}

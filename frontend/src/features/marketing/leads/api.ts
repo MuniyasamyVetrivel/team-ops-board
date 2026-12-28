@@ -44,8 +44,7 @@ interface DepartmentRef {
 
 /**
  * Mirrors LeadDtos.LeadItem. `source` is the channel `sourceType` counts towards; `displayName` is the contact's name,
- * or the company of a company-only lead. `countLocked`: the lead's month is closed for the viewer, so its date and
- * source (which count towards targets) are fixed and it cannot be deleted. `receivedTime` is business time ("HH:mm" or
+ * or the company of a company-only lead. `receivedTime` is business time ("HH:mm" or
  * "HH:mm:ss"); `lastContactedAt` an instant. `counted`: a prospective lead that is not spam, so it counts towards
  * targets and lead figures.
  */
@@ -90,9 +89,6 @@ export interface Lead {
   provider: LeadOrigin;
   externalId: string | null;
   createdBy: UserSummary | null;
-  countLocked: boolean;
-  /** The viewer may not delete it: it counts in a closed month and was entered by hand (uploaded leads can go in any month). */
-  deleteLocked: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -162,6 +158,45 @@ export interface AnnualLeads {
   byStatus: StatusCount[];
   topLinks: LinkCount[];
   months: LeadMonthCounts[];
+}
+
+/** Mirrors LeadDtos.VisitWay: one way of coming, and for email campaigns what the contact did. */
+export interface VisitWay {
+  sourceType: LeadSourceType;
+  engagement: EmailEngagement | null;
+  visits: number;
+}
+
+/** Mirrors LeadDtos.RepeatVisitor: `ways` most visits first, `visits` newest first. */
+export interface RepeatVisitor {
+  recordType: LeadRecordType;
+  displayName: string;
+  designation: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  country: string | null;
+  visitCount: number;
+  firstDate: string;
+  lastDate: string;
+  ways: VisitWay[];
+  visits: {
+    leadId: number;
+    code: string;
+    date: string;
+    time: string | null;
+    sourceType: LeadSourceType;
+    engagement: EmailEngagement | null;
+    campaignName: string | null;
+    pagesVisited: string | null;
+  }[];
+}
+
+export interface RepeatVisitorQuery {
+  search?: string;
+  ownerId?: number;
+  page: number;
+  size: number;
 }
 
 export interface LeadQuery {
@@ -247,6 +282,7 @@ export const leadKeys = {
   summary: (query: LeadSummaryQuery) => [...leadKeys.all, 'summary', query] as const,
   trend: (query: LeadTrendQuery) => [...leadKeys.all, 'trend', query] as const,
   annual: (query: { year: number; ownerId?: number }) => [...leadKeys.all, 'annual', query] as const,
+  repeatVisitors: (query: RepeatVisitorQuery) => [...leadKeys.all, 'repeat-visitors', query] as const,
   linkOptions: (kind: LinkKind, search: string) => [...leadKeys.all, 'link-options', kind, search] as const,
 };
 
@@ -268,6 +304,11 @@ export function useLeadSummary(query: LeadSummaryQuery) {
 /** The whole year at once: all twelve months and the overall totals. */
 export function useAnnualLeads(query: { year: number; ownerId?: number }) {
   return useQuery({ queryKey: leadKeys.annual(query), queryFn: () => get<AnnualLeads>('/marketing/leads/annual', query), placeholderData: keepPreviousData });
+}
+
+/** People and companies that came more than once, whatever their dates, most visits first. */
+export function useRepeatVisitors(query: RepeatVisitorQuery) {
+  return useQuery({ queryKey: leadKeys.repeatVisitors(query), queryFn: () => get<PageResponse<RepeatVisitor>>('/marketing/leads/repeat-visitors', query), placeholderData: keepPreviousData });
 }
 
 export function useLeadTrend(query: LeadTrendQuery) {
@@ -304,6 +345,7 @@ function useLeadMutation<V>(mutationFn: (variables: V) => Promise<Lead | number>
       void queryClient.invalidateQueries({ queryKey: [...leadKeys.all, 'summary'] });
       void queryClient.invalidateQueries({ queryKey: [...leadKeys.all, 'trend'] });
       void queryClient.invalidateQueries({ queryKey: [...leadKeys.all, 'annual'] });
+      void queryClient.invalidateQueries({ queryKey: [...leadKeys.all, 'repeat-visitors'] });
       void queryClient.invalidateQueries({ queryKey: ['marketing', 'targets'] });
       void queryClient.invalidateQueries({ queryKey: ['marketing', 'email'] });
       void queryClient.invalidateQueries({ queryKey: ['marketing', 'paid'] });

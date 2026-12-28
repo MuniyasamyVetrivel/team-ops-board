@@ -6,13 +6,16 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -35,6 +38,7 @@ import com.teamops.common.exception.ApiException;
 import com.teamops.common.security.AuthenticatedUser;
 import com.teamops.common.sequence.CodeGenerator;
 import com.teamops.common.web.ClientInfo;
+import com.teamops.common.web.PageRequests;
 import com.teamops.common.web.PageResponse;
 import com.teamops.department.dto.DepartmentSummary;
 import com.teamops.department.entity.Department;
@@ -61,11 +65,14 @@ import com.teamops.marketing.lead.dto.LeadDtos.LeadTrend;
 import com.teamops.marketing.lead.dto.LeadDtos.LinkCount;
 import com.teamops.marketing.lead.dto.LeadDtos.LinkOption;
 import com.teamops.marketing.lead.dto.LeadDtos.MonthCounts;
+import com.teamops.marketing.lead.dto.LeadDtos.RepeatVisitor;
 import com.teamops.marketing.lead.dto.LeadDtos.SaveLead;
 import com.teamops.marketing.lead.dto.LeadDtos.SkippedLead;
 import com.teamops.marketing.lead.dto.LeadDtos.SourceCount;
 import com.teamops.marketing.lead.dto.LeadDtos.SourceFields;
 import com.teamops.marketing.lead.dto.LeadDtos.StatusCount;
+import com.teamops.marketing.lead.dto.LeadDtos.Visit;
+import com.teamops.marketing.lead.dto.LeadDtos.VisitWay;
 import com.teamops.marketing.lead.entity.EmailEngagement;
 import com.teamops.marketing.lead.entity.LeadFollowUpStatus;
 import com.teamops.marketing.lead.entity.LeadOrigin;
@@ -101,10 +108,8 @@ import lombok.RequiredArgsConstructor;
  * across the Digital Marketing team. A lead is a person or a company-only record with a detailed source
  * ({@link LeadSourceType}) whose channel it counts towards, in the month of its lead date, towards the Website Leads
  * target and the channel's target. Only prospective leads count, and spam counts nowhere ({@link MarketingLead#counted()}).
- * So a counted lead's date and channel, and whether it counts (its type and spam flag), can only change (and it can
- * only be deleted) while that month is open: the current or previous business month, any past month for a Super Admin
- * ({@link MarketingMonths}). Everything else stays editable, and leads that do not count are not locked. A lead may name the campaign or content that brought it
- * in ({@link LeadRules}).
+ * Leads are not month-locked: they may be added, changed and deleted in any month, and that month's figures follow. A
+ * lead may name the campaign or content that brought it in ({@link LeadRules}).
  */
 @Service
 @RequiredArgsConstructor
@@ -183,13 +188,12 @@ public class LeadService {
 
 	// --- reading ----------------------------------------------------------------------------------------------
 
-	public PageResponse<LeadItem> search(LeadFilter filter, Pageable pageable, AuthenticatedUser viewer) {
-		LocalDate today = calendar.today();
-		return PageResponse.of(leadRepository.findAll(spec(filter), pageable).map(lead -> toItem(lead, today, viewer)));
+	public PageResponse<LeadItem> search(LeadFilter filter, Pageable pageable) {
+		return PageResponse.of(leadRepository.findAll(spec(filter), pageable).map(LeadService::toItem));
 	}
 
-	public LeadItem get(Long id, AuthenticatedUser viewer) {
-		return toItem(load(id), calendar.today(), viewer);
+	public LeadItem get(Long id) {
+		return toItem(load(id));
 	}
 
 	/**
@@ -266,6 +270,44 @@ public class LeadService {
 		return new AnnualLeads(january.year(), total, perYear.getOrDefault(january.year() - 1, 0L), sum(perYear),
 				MarketingMath.percent(statuses.getOrDefault(LeadStatus.CONVERTED, 0L), total), bySource,
 				statusCounts(statuses), topLinks(january, december, ownerId), months);
+	}
+
+	/**
+	 * People and companies that came more than once, most visits first: how often, which ways, and every visit. Whatever
+	 * their dates, since the visits are usually months apart; counted leads only, like every other figure.
+	 */
+	public PageResponse<RepeatVisitor> repeatVisitors(String search, Long ownerId, int page, int size) {
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(size, 1, PageRequests.MAX_SIZE);
+		LeadQuery.RepeatPage found = leadQuery.repeatVisitors(StringUtils.hasText(search) ? pattern(search) : null, ownerId,
+				safePage, safeSize);
+		List<RepeatVisitor> people = found.visits().stream().map(LeadService::toRepeatVisitor).toList();
+		return new PageResponse<>(people, safePage, safeSize, found.total(),
+				(int) Math.ceilDiv(found.total(), (long) safeSize));
+	}
+
+	/** The contact details are the newest visit's, filled in from earlier ones where it has none. */
+	private static RepeatVisitor toRepeatVisitor(List<LeadQuery.VisitRow> visits) {
+		Map<LeadSourceType, Map<Optional<EmailEngagement>, Long>> counts = new LinkedHashMap<>();
+		visits.forEach(v -> counts.computeIfAbsent(v.sourceType(), s -> new LinkedHashMap<>())
+			.merge(Optional.ofNullable(v.engagement()), 1L, Long::sum));
+		List<VisitWay> ways = new ArrayList<>();
+		counts.forEach((source, byEngagement) -> byEngagement
+			.forEach((engagement, count) -> ways.add(new VisitWay(source, engagement.orElse(null), count))));
+		ways.sort(Comparator.comparingLong(VisitWay::visits).reversed());
+		LeadQuery.VisitRow latest = visits.getFirst();
+		return new RepeatVisitor(latest.recordType(), latest.name() != null ? latest.name() : latest.company(),
+				newest(visits, LeadQuery.VisitRow::designation), newest(visits, LeadQuery.VisitRow::company),
+				newest(visits, LeadQuery.VisitRow::email), newest(visits, LeadQuery.VisitRow::phone),
+				newest(visits, LeadQuery.VisitRow::country), visits.size(), visits.getLast().date(), latest.date(), ways,
+				visits.stream()
+					.map(v -> new Visit(v.id(), v.code(), v.date(), v.time(), v.sourceType(), v.engagement(),
+							v.campaignName(), v.pagesVisited()))
+					.toList());
+	}
+
+	private static String newest(List<LeadQuery.VisitRow> visits, Function<LeadQuery.VisitRow, String> field) {
+		return visits.stream().map(field).filter(StringUtils::hasText).findFirst().orElse(null);
 	}
 
 	/** Leads per month and source for {@code months} months ending with {@code end}, oldest first. */
@@ -349,7 +391,7 @@ public class LeadService {
 		requireIdentity(request.recordType(), request.name(), request.company());
 		LeadType leadType = request.leadType() == null ? LeadType.PROSPECTIVE : request.leadType();
 		LeadStatus status = request.status() == null ? LeadStatus.NEW : request.status();
-		requireCountable(request.leadDate(), leadType.counted() && status.counted(), actor);
+		requireNotFuture(request.leadDate());
 		requireReceivedNotFuture(request.leadDate(), request.receivedTime());
 		requireContactedNotFuture(request.lastContactedAt());
 		Links links = resolveLinks(request.sourceType(), request.emailCampaignId(), request.paidCampaignId(),
@@ -363,7 +405,7 @@ public class LeadService {
 		lead.setFollowUpStatus(request.followUpStatus() == null ? LeadFollowUpStatus.NOT_STARTED : request.followUpStatus());
 		MarketingLead saved = insert(lead, LeadOrigin.MANUAL, null, actor);
 		auditService.record(AuditAction.LEAD_CREATED, actor.id(), ENTITY, saved.getId(), createdDetails(saved), client);
-		return toItem(saved, calendar.today(), actor);
+		return toItem(saved);
 	}
 
 	@Transactional
@@ -377,22 +419,15 @@ public class LeadService {
 		LeadType leadType = request.leadType() == null ? lead.getLeadType() : request.leadType();
 		LocalDate today = calendar.today();
 		// Counts are per month and channel, and only count prospective leads that are not spam: a counted lead moves
-		// when its date or channel changes, and it starts or stops counting when its type or spam flag does. Each
-		// month whose counts change must be open.
+		// when its date or channel changes, and it starts or stops counting when its type or spam flag does.
 		boolean countedBefore = lead.counted();
 		boolean countedAfter = leadType.counted() && status.counted();
 		boolean moved = !lead.getLeadDate().equals(request.leadDate()) || lead.channel() != request.sourceType().channel();
 		boolean leaves = countedBefore && (moved || !countedAfter);
 		boolean arrives = countedAfter && (moved || !countedBefore);
 		boolean recounted = leaves || arrives;
-		if (leaves) {
-			requireOpen(lead.getLeadDate(), actor, "This lead counts towards");
-		}
-		if (arrives) {
-			requireCountable(request.leadDate(), true, actor);
-		}
-		else if (!lead.getLeadDate().equals(request.leadDate())) {
-			requireCountable(request.leadDate(), false, actor);
+		if (!lead.getLeadDate().equals(request.leadDate())) {
+			requireNotFuture(request.leadDate());
 		}
 		if (!Objects.equals(lead.getLeadDate(), request.leadDate())
 				|| !Objects.equals(lead.getReceivedTime(), request.receivedTime())) {
@@ -426,7 +461,7 @@ public class LeadService {
 			.track("link", before == null ? null : before.kind() + ":" + before.id(), linkKey(links))
 			.track("departmentId", id(lead.getDepartment()), id(department))
 			.track("ownerId", id(lead.getOwner()), id(owner));
-		// Only a Super Admin gets past requireOpen for a closed month; mark those changes in the audit.
+		// Mark a change to the counts of a month before the previous one in the audit.
 		boolean closedMonth = recounted && !(MarketingMonths.isOpen(lead.period(), today)
 				&& MarketingMonths.isOpen(MarketingPeriod.of(request.leadDate()), today));
 		lead.setLeadType(leadType);
@@ -443,7 +478,7 @@ public class LeadService {
 			}
 			auditService.record(AuditAction.LEAD_UPDATED, actor.id(), ENTITY, id, details, client);
 		}
-		return toItem(lead, today, actor);
+		return toItem(lead);
 	}
 
 	/** A status change on its own (e.g. from the list); always allowed, audited. */
@@ -454,35 +489,27 @@ public class LeadService {
 			throw ApiException.conflict("STALE_UPDATE", "Someone else changed this lead just now. Reload and try again.");
 		}
 		LeadStatus from = lead.getStatus();
-		if (lead.counted() != (lead.getLeadType().counted() && request.status().counted())) {
-			requireOpen(lead.getLeadDate(), actor, "Marking spam changes the counts of");
-		}
 		if (from != request.status()) {
 			lead.setStatus(request.status());
 			leadRepository.flush();
 			auditService.record(AuditAction.LEAD_STATUS_CHANGED, actor.id(), ENTITY, id,
 					Map.of("from", from, "to", request.status()), client);
 		}
-		return toItem(lead, calendar.today(), actor);
+		return toItem(lead);
 	}
 
-	/** Only while the lead's month is open: deleting it changes that month's counts. */
 	@Transactional
 	public void delete(Long id, AuthenticatedUser actor, ClientInfo client) {
 		MarketingLead lead = load(id);
-		if (deleteLocked(lead, calendar.today(), actor)) {
-			requireOpen(lead.getLeadDate(), actor, "This lead counts towards");
-		}
 		moveToBin(lead, actor, client);
 	}
 
 	/**
-	 * Deletes the leads it may (each to the recycle bin, audited like a single delete) and reports the rest: those in
-	 * a closed month that were entered by hand, and ids that are not (or no longer) leads.
+	 * Deletes the leads (each to the recycle bin, audited like a single delete) and reports the ids that are not (or no
+	 * longer) leads.
 	 */
 	@Transactional
 	public BulkDeleteResult deleteAll(List<Long> ids, AuthenticatedUser actor, ClientInfo client) {
-		LocalDate today = calendar.today();
 		Map<Long, MarketingLead> found = new HashMap<>();
 		leadRepository.findAllById(new LinkedHashSet<>(ids)).forEach(l -> found.put(l.getId(), l));
 		List<Long> deleted = new ArrayList<>();
@@ -491,10 +518,6 @@ public class LeadService {
 			MarketingLead lead = found.get(id);
 			if (lead == null) {
 				skipped.add(new SkippedLead(id, null, null, "Not found; it may already be deleted"));
-			}
-			else if (deleteLocked(lead, today, actor)) {
-				skipped.add(new SkippedLead(id, lead.getCode(), lead.displayName(), "Counts towards "
-						+ lead.period().label() + ", which is closed. Only a Super Admin can delete it."));
 			}
 			else {
 				moveToBin(lead, actor, client);
@@ -519,35 +542,22 @@ public class LeadService {
 				client);
 	}
 
-	/**
-	 * A counted lead in a closed month stays where it counts, unless a Super Admin removes it. Uploaded leads are the
-	 * exception: an upload may backfill any past month, so a wrong one can be cleaned up there too.
-	 */
-	private static boolean deleteLocked(MarketingLead lead, LocalDate today, AuthenticatedUser viewer) {
-		return lead.counted() && !lead.getProvider().uploaded()
-				&& !MarketingMonths.canCorrect(lead.period(), today, viewer.isSuperAdmin());
-	}
-
 	// --- shared with the CSV importer -------------------------------------------------------------------------
 
 	/**
-	 * A lead date must not be in the future, and the month of a lead that counts ({@code counted}) must be open for the
-	 * actor. The CSV importer catches the ApiException to report the row, so it must not mark the import's transaction
-	 * rollback-only.
+	 * A lead date must not be in the future; any earlier date is fine. The importers catch the ApiException to report the
+	 * row, so it must not mark the import's transaction rollback-only.
 	 */
 	@Transactional(noRollbackFor = ApiException.class)
-	public void requireCountable(LocalDate leadDate, boolean counted, AuthenticatedUser actor) {
+	public void requireNotFuture(LocalDate leadDate) {
 		if (leadDate.isAfter(calendar.today())) {
 			throw ApiException.badRequest("FUTURE_LEAD_DATE", "A lead cannot be dated in the future");
-		}
-		if (counted) {
-			requireOpen(leadDate, actor, "Leads cannot be added to");
 		}
 	}
 
 	/**
 	 * Resolves the named campaign or content and checks it: one link at most, of the kind the source takes, live,
-	 * and not after the lead date. Like {@link #requireCountable}, a rejection leaves the caller's transaction intact.
+	 * and not after the lead date. Like {@link #requireNotFuture}, a rejection leaves the caller's transaction intact.
 	 */
 	@Transactional(noRollbackFor = ApiException.class)
 	public Links resolveLinks(LeadSourceType source, Long emailCampaignId, Long paidCampaignId, Long contentItemId,
@@ -631,9 +641,7 @@ public class LeadService {
 
 	// --- helpers --------------------------------------------------------------------------------------------
 
-	private LeadItem toItem(MarketingLead l, LocalDate today, AuthenticatedUser viewer) {
-		// Only a lead that counts is fixed by its closed month.
-		boolean countLocked = l.counted() && !MarketingMonths.canCorrect(l.period(), today, viewer.isSuperAdmin());
+	private static LeadItem toItem(MarketingLead l) {
 		return new LeadItem(l.getId(), l.getCode(), l.getLeadType(), l.getRecordType(), l.getName(), l.displayName(),
 				l.getDesignation(), l.getCompany(), l.getEmail(), l.getPhone(), l.getLinkedinUrl(), l.getCompanyWebsite(),
 				l.getCompanyLinkedinUrl(), l.getCountry(), l.getLocation(), l.getIndustry(), l.getCompanySize(),
@@ -642,8 +650,7 @@ public class LeadService {
 				l.getDepartment() == null ? null : DepartmentSummary.of(l.getDepartment()), l.getLeadDate(),
 				l.getReceivedTime(), l.getStatus(), l.getFollowUpStatus(), l.getLastContactedAt(),
 				UserSummary.of(l.getOwner()), l.getNotes(), l.getSalesUpdate(), l.getProvider(), l.getExternalId(),
-				UserSummary.of(l.getCreatedBy()), countLocked, deleteLocked(l, today, viewer), l.getVersion(),
-				l.getCreatedAt(), l.getUpdatedAt());
+				UserSummary.of(l.getCreatedBy()), l.getVersion(), l.getCreatedAt(), l.getUpdatedAt());
 	}
 
 	static SourceFields sourceFieldsOf(MarketingLead l) {
@@ -766,14 +773,6 @@ public class LeadService {
 	public void requireContactedNotFuture(Instant lastContactedAt) {
 		if (lastContactedAt != null && lastContactedAt.isAfter(calendar.now())) {
 			throw ApiException.badRequest("FUTURE_LAST_CONTACTED", "Last contacted cannot be in the future");
-		}
-	}
-
-	private void requireOpen(LocalDate leadDate, AuthenticatedUser actor, String what) {
-		MarketingPeriod period = MarketingPeriod.of(leadDate);
-		if (!MarketingMonths.canCorrect(period, calendar.today(), actor.isSuperAdmin())) {
-			throw ApiException.conflict("MONTH_LOCKED", what + " " + period.label()
-					+ ", which is closed. Only the current and previous month can change.");
 		}
 	}
 

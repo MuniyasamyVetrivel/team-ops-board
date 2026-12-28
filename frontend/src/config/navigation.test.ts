@@ -75,6 +75,13 @@ describe('visibleNavigation', () => {
     expect(labels(makeUser(['EMPLOYEE'], [...webEmployee.permissions, 'AUDIT_VIEW']))).toContain('Audit Logs');
   });
 
+  it('shows the POC Directory only to the Super Admin and people given access', () => {
+    expect(labels(superAdmin)).toContain('POC Directory');
+    expect(labels(webEmployee)).not.toContain('POC Directory');
+    expect(labels(makeUser(['EMPLOYEE'], [...webEmployee.permissions, 'POC_VIEW']))).toContain('POC Directory');
+    expect(NAV_ITEMS.find((item) => item.path === '/poc-directory')?.requires).toEqual(['POC_VIEW']);
+  });
+
   it('never returns empty sections', () => {
     for (const section of visibleNavigation(webEmployee)) {
       expect(section.items.length).toBeGreaterThan(0);

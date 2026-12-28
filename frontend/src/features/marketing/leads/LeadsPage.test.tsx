@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InternalAxiosRequestConfig } from 'axios';
 import { toast } from 'sonner';
@@ -133,8 +133,6 @@ function lead(overrides: Partial<Lead>): Lead {
     provider: 'MANUAL',
     externalId: null,
     createdBy: priya,
-    countLocked: false,
-    deleteLocked: false,
     version: 4,
     createdAt: '2026-10-06T05:00:00Z',
     updatedAt: '2026-10-06T05:00:00Z',
@@ -142,7 +140,7 @@ function lead(overrides: Partial<Lead>): Lead {
   };
 }
 
-const lockedLead = lead({
+const oldLead = lead({
   id: 2,
   code: 'LEAD-000042',
   name: 'Vikram Shah',
@@ -153,8 +151,6 @@ const lockedLead = lead({
   leadDate: '2026-07-14',
   receivedTime: null,
   status: 'QUALIFIED',
-  countLocked: true,
-  deleteLocked: true,
   version: 1,
 });
 
@@ -175,9 +171,9 @@ function routes(extra: Record<string, Handler> = {}): Record<string, Handler> {
     'GET /departments': () => [{ ...dm, description: null, status: 'ACTIVE', manager: null, memberCount: 4, secondaryMemberCount: 0 }],
     'GET /marketing/leads/summary': () => withTargets,
     'GET /marketing/leads/trend': () => ({ months: trend }),
-    'GET /marketing/leads': () => page([lead({}), lockedLead]),
+    'GET /marketing/leads': () => page([lead({}), oldLead]),
     'GET /marketing/leads/1': () => lead({}),
-    'GET /marketing/leads/2': () => lockedLead,
+    'GET /marketing/leads/2': () => oldLead,
     'GET /marketing/leads/link-options': (config) => ((config.params as { kind: string }).kind === 'EMAIL_CAMPAIGN' ? emailOptions : paidOptions),
     ...extra,
   };
@@ -189,14 +185,14 @@ describe('LeadsPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('deletes the ticked leads together, with an Undo, and never offers a locked one', async () => {
+  it('deletes the ticked leads together, with an Undo', async () => {
     const user = userEvent.setup();
     const success = vi.spyOn(toast, 'success');
     const deletes: InternalAxiosRequestConfig[] = [];
     mockApi(routes({ 'POST /marketing/leads/bulk-delete': (config) => (deletes.push(config), { deletedIds: [1], skipped: [] } satisfies BulkDeleteResult) }));
     renderPage(<LeadsPage />, editor);
 
-    expect(await screen.findByRole('checkbox', { name: 'Select Vikram Shah' })).toBeDisabled();
+    expect(await screen.findByRole('checkbox', { name: 'Select Vikram Shah' })).toBeEnabled();
     await user.click(screen.getByRole('checkbox', { name: 'Select Anita Rao' }));
     const bar = screen.getByRole('region', { name: 'Selected leads' });
     expect(within(bar).getByText('1 lead selected')).toBeInTheDocument();
@@ -216,10 +212,10 @@ describe('LeadsPage', () => {
     const idRequests: InternalAxiosRequestConfig[] = [];
     mockApi(
       routes({
-        'GET /marketing/leads': () => ({ ...page([lead({}), lockedLead]), totalElements: 40, totalPages: 2 }),
+        'GET /marketing/leads': () => ({ ...page([lead({}), oldLead]), totalElements: 40, totalPages: 2 }),
         'GET /marketing/leads/ids': (config) => (idRequests.push(config), { ids: Array.from({ length: 40 }, (_, i) => i + 1), total: 40, truncated: false }),
         'POST /marketing/leads/bulk-delete': () =>
-          ({ deletedIds: Array.from({ length: 39 }, (_, i) => i + 1), skipped: [{ id: 40, code: 'LEAD-000040', displayName: 'Hand Entry', reason: 'Counts towards July 2026, which is closed. Only a Super Admin can delete it.' }] }) satisfies BulkDeleteResult,
+          ({ deletedIds: Array.from({ length: 39 }, (_, i) => i + 1), skipped: [{ id: 40, code: 'LEAD-000040', displayName: 'Hand Entry', reason: 'Not found; it may already be deleted' }] }) satisfies BulkDeleteResult,
       }),
     );
     renderPage(<LeadsPage />, editor);
@@ -283,7 +279,7 @@ describe('LeadsPage', () => {
   it('lists the month’s leads and narrows them to a source picked in the summary', async () => {
     const user = userEvent.setup();
     const requests: InternalAxiosRequestConfig[] = [];
-    mockApi(routes({ 'GET /marketing/leads': (config) => (requests.push(config), page([lead({}), lockedLead])) }));
+    mockApi(routes({ 'GET /marketing/leads': (config) => (requests.push(config), page([lead({}), oldLead])) }));
     renderPage(<LeadsPage />, viewer);
 
     const anita = (await screen.findByRole('button', { name: 'Anita Rao' })).closest('tr')!;
@@ -292,7 +288,6 @@ describe('LeadsPage', () => {
     expect(within(anita).getByText('New')).toBeInTheDocument();
     expect(within(anita).getByText('Pending')).toBeInTheDocument();
     expect(anita).toHaveTextContent('Email campaign');
-    expect(within(screen.getByRole('button', { name: 'Vikram Shah' }).closest('tr')!).getByText('(month closed)')).toBeInTheDocument();
     expect(requests.at(-1)?.params).toMatchObject({ month: 10, year: 2026, sort: 'date,desc' });
 
     await user.click(within(screen.getByRole('table', { name: 'Leads by source, October 2026' })).getByRole('button', { name: 'LinkedIn' }));
@@ -301,6 +296,11 @@ describe('LeadsPage', () => {
 
     await user.selectOptions(screen.getByLabelText('Follow-up status'), 'OVERDUE');
     expect(requests.at(-1)?.params).toMatchObject({ followUp: ['OVERDUE'] });
+
+    fireEvent.change(screen.getByLabelText('Received from'), { target: { value: '2024-02-01' } });
+    fireEvent.change(screen.getByLabelText('Received to'), { target: { value: '2025-11-30' } });
+    await vi.waitFor(() => expect(requests.at(-1)?.params).toMatchObject({ from: '2024-02-01', to: '2025-11-30' }));
+    expect(requests.at(-1)?.params).not.toHaveProperty('month');
 
     await user.click(screen.getByLabelText('All months'));
     expect(requests.at(-1)?.params).not.toHaveProperty('month');
@@ -583,20 +583,19 @@ describe('LeadsPage', () => {
     });
   }, 15_000);
 
-  it('keeps the date and source of a lead in a closed month, and does not offer to delete it', async () => {
+  it('changes the date of a lead to any earlier month, and offers to delete it', async () => {
     const user = userEvent.setup();
     const puts: InternalAxiosRequestConfig[] = [];
-    mockApi(routes({ 'PUT /marketing/leads/2': (config) => (puts.push(config), lockedLead) }));
+    mockApi(routes({ 'PUT /marketing/leads/2': (config) => (puts.push(config), oldLead) }));
     renderPage(<LeadsPage />, editor);
 
     await user.click(await screen.findByRole('button', { name: 'Vikram Shah' }));
     const sheet = await screen.findByRole('dialog', { name: /Vikram Shah/ });
-    expect(within(sheet).getByText('Month closed')).toBeInTheDocument();
     await user.click(within(sheet).getByRole('button', { name: 'Edit lead' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit LEAD-000042' });
-    expect(within(dialog).getByLabelText(/Lead source/)).toBeDisabled();
-    expect(within(dialog).getByLabelText(/Date received/)).toBeDisabled();
-    expect(within(dialog).queryByRole('button', { name: 'Delete lead' })).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Lead source/)).toBeEnabled();
+    fireEvent.change(within(dialog).getByLabelText(/Date received/), { target: { value: '2023-01-09' } });
+    expect(within(dialog).getByRole('button', { name: 'Delete lead' })).toBeInTheDocument();
 
     await user.type(within(dialog).getByLabelText('Contact number'), '+91 98450 00000');
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
@@ -604,7 +603,7 @@ describe('LeadsPage', () => {
       version: 1,
       sourceType: 'GOOGLE_ORGANIC_SEARCH',
       sourceFields: { landingPage: '/sap-testing' },
-      leadDate: '2026-07-14',
+      leadDate: '2023-01-09',
       receivedTime: null,
       phone: '+91 98450 00000',
       status: 'QUALIFIED',

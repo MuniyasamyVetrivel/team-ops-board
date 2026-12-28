@@ -17,6 +17,7 @@ export const NEEDS_VIEW: Partial<Record<PermissionCode, PermissionCode>> = {
   DOCUMENT_EDIT: 'DOCUMENT_VIEW',
   CALENDAR_EDIT: 'CALENDAR_VIEW',
   REPORT_EXPORT: 'REPORT_VIEW',
+  POC_EDIT: 'POC_VIEW',
 };
 
 /** Digital Marketing permissions are granted to people, never to a whole role. */

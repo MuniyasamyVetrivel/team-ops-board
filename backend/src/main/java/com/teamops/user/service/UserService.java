@@ -43,6 +43,7 @@ import com.teamops.user.dto.UserDetail;
 import com.teamops.user.dto.UserListItem;
 import com.teamops.user.dto.UserSearchCriteria;
 import com.teamops.user.entity.Permission;
+import com.teamops.user.entity.PermissionCodes;
 import com.teamops.user.entity.Role;
 import com.teamops.user.entity.RoleCodes;
 import com.teamops.user.entity.User;
@@ -408,6 +409,10 @@ public class UserService {
 			.collect(Collectors.toSet());
 		MarketingPermissionRules.assertConsistent(effective);
 		moduleRegistry.assertEditHasView(effective);
+		if (effective.contains(PermissionCodes.POC_EDIT) && !effective.contains(PermissionCodes.POC_VIEW)) {
+			throw ApiException.badRequest("VIEW_PERMISSION_REQUIRED",
+					"Edit permissions need their view permission: POC_EDIT needs POC_VIEW");
+		}
 	}
 
 	private void assertNotLastActiveSuperAdmin(User user) {

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BriefcaseBusiness, Building, LoaderCircle, Lock, Megaphone, Trash2, User, UserSearch, type LucideIcon } from 'lucide-react';
+import { BriefcaseBusiness, Building, LoaderCircle, Megaphone, Trash2, User, UserSearch, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -224,7 +224,6 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
   // The picked campaign or content, for its date (a lead cannot come in before it).
   const [picked, setPicked] = useState<LinkOption | null>(lead?.link ? { ...lead.link, detail: null } : null);
   const editing = lead !== undefined;
-  const locked = lead?.countLocked ?? false;
 
   const owners = context.data?.owners ?? [];
   const ownerOptions = lead?.owner && !owners.some((o) => o.id === lead.owner?.id) ? [...owners, lead.owner] : owners;
@@ -323,7 +322,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
       <DialogBody className="space-y-6">
         <FormBanner message={banner} />
 
-        <fieldset className="space-y-2" disabled={locked}>
+        <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Lead type</legend>
           <div role="radiogroup" aria-label="Lead type" className="grid gap-2 sm:grid-cols-3">
             {LEAD_TYPES.map((type) => {
@@ -429,18 +428,11 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
         </Section>
 
         <Section title="Lead source">
-          {locked && (
-            <p className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
-              <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
-              The lead&apos;s month is closed, so its type, date and source stay as counted. Everything else can still change.
-            </p>
-          )}
           <div className={GRID}>
             <FormField id="lead-source" label="Lead source" required error={errors.sourceType?.message} className="sm:col-span-2">
               <Select
                 id="lead-source"
                 className={FIT}
-                disabled={locked}
                 {...register('sourceType', {
                   // Each source takes its own kind of link, so a change of source starts the link again.
                   onChange: () => {
@@ -461,7 +453,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
               </Select>
             </FormField>
             <FormField id="lead-date" label="Date received" required error={errors.leadDate?.message}>
-              <Input type="date" max={today} disabled={locked} {...field('leadDate', 'lead-date')} {...register('leadDate')} />
+              <Input type="date" max={today} {...field('leadDate', 'lead-date')} {...register('leadDate')} />
             </FormField>
             <FormField id="lead-time" label="Time received" error={errors.receivedTime?.message}>
               <Input type="time" {...field('receivedTime', 'lead-time')} {...register('receivedTime')} />
@@ -562,7 +554,7 @@ function LeadForm({ lead, today, onDone, onCreated, onDeleted }: LeadFormProps) 
         </div>
       </DialogBody>
       <DialogFooter>
-        {editing && !lead.deleteLocked && (
+        {editing && (
           <Button type="button" variant="ghost" className="mr-auto text-destructive" disabled={remove.isPending} onClick={() => (confirmingDelete ? void onDelete() : setConfirmingDelete(true))}>
             <Trash2 aria-hidden />
             {confirmingDelete ? 'Confirm delete' : 'Delete lead'}
